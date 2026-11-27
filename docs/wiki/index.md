@@ -43,7 +43,7 @@ Human-facing outputs: [[publish]].
 - [[sweeps]]: `sweep.sh`/`smart_sweep.sh` (host-wide memory gate, per-run caps), summaries, multi-sweep comparisons (agentic values without replay infra and idle by default, coverage shown, edge blocks around isolated switches; per-checkpoint top-down breakdown; cache-hierarchy served-from shares and AMAT by level, in-flight and ownership parts, blocked cycles), known sweeps
 - [[run-and-analysis-scripts]]: catalog of the launchers and readers
 - [[running-a-traced-window]]: step-by-step commands
-- [[pc-trace]]: compact committed-PC trace with task markers, from gem5's Exec trace through a pipe
+- [[pc-trace]]: compact committed-PC trace with task markers, from gem5's Exec trace through a pipe; since 2026-11-26 with commit ticks (v3)
 - [[long-runs]]: multi-billion-instruction runs: launch, compaction, stall split, checks, multi-config and per-process analysis
 - [[run-output-compression]]: `COMPRESS_STATS` (stats table) and `PC_TRACE` (compact PC trace) for every launcher and sweep
 

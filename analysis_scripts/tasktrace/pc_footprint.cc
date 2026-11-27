@@ -959,14 +959,18 @@ main(int argc, char **argv)
             }
         }
 
-        // "[pc ]mnemonic[\tencoding]"
+        // "[pc ]mnemonic[\tencoding][\t@commit tick]"; the commit tick
+        // (pc_trace v3) is not used here.
         bool hasEnc = false;
         uint32_t encField = 0;
         if (char *tab = strchr(buf, '\t')) {
             *tab = '\0';
-            encField = strtoul(tab + 1, nullptr, 16);
-            hasEnc = versionsOn = true;
-            encFields++;
+            const char *fld = tab + 1;
+            if (*fld != '@') {
+                encField = strtoul(fld, nullptr, 16);
+                hasEnc = versionsOn = true;
+                encFields++;
+            }
         }
         char *sp = strchr(buf, ' ');
         uint64_t pc;

@@ -1,13 +1,14 @@
 ---
 type: howto
 status: current
-updated: 2026-11-17
+updated: 2026-11-26
 sources:
   - analysis_scripts/tasktrace/pc_trace.py
   - "[[2026-11-12-jit-code-versions]]"
   - run_scripts/tasktrace/pc-trace.sh
   - "[[2026-11-17-branch-targets]]"
   - runs/old-tests/traced-test/
+  - runs/commit-tick-check/
   - src/cpu/exetrace.cc
 tags: [trace, pc, footprint, tracer]
 ---
@@ -22,7 +23,9 @@ instruction footprint by process, unique branches (taken or not) and PC
 repeat distance, computed offline. Since 2026-11-12 (format v2) it also
 keeps each instruction's encoding where it is new at its PC, so code
 rewritten at run time (JIT) shows; that needs gem5's `ExecEncoding` flag
-([[#Encodings and code versions]]). Otherwise it uses the existing `Exec`
+([[#Encodings and code versions]]). Since 2026-11-26 (format v3) it also
+keeps each instruction's **commit tick**, from gem5's `ExecCommitTick`
+flag ([[#Commit ticks]]). Otherwise it uses the existing `Exec`
 debug flags and the existing tracer. On a 2M-instruction gin-2121
 window it is **138 KB** (zstd level 9) against 30 MB for the gzipped
 `Exec` trace.
@@ -82,15 +85,17 @@ stats 20–22 GB of text → 0.23–0.27 GB as a table
 ## Format
 
 ```
-#	pc_trace	v2
-#	kaslr_slide	0x36f7e8800000
-#	switch_pc	0xffffb6f86985d6dc
-#	task	0	1235	1290	u	opencode	Bun Pool 0
-fffffbfffddf6408 b	14000001     ← PC given: not previous PC + 4; encoding new here
-subs	f10007de                    ← PC = previous + 4
+#	pc_trace	v3
+#	tick_unit	333
+#	kaslr_slide	0x405244c00000
+#	switch_pc	0xffffc052c5c5d6dc
+#	task	0	1235	1308	u	opencode	JITWorker
+fffffbfffddf6480 msr	d51bd07e	@=208644809004   ← PC given; encoding new; absolute commit tick
+movz	d280041e	@1          ← PC = previous + 4; committed 1 unit (cycle) later
+b	14000001	@171
+subs	f10007de                ← no @: committed in the same tick as the previous
 b.ne	54ffffc1
-fffffbfffddf6408 b               ← jump target; encoding as last seen at this PC
-subs
+fffffbfffddf6488 b	@13      ← jump target; encoding as last seen at this PC
 #	task	209306074077	1235	1303	u	opencode	JITWorker
 ```
 
@@ -110,6 +115,11 @@ subs
   given when it differs from the last one seen under the same decode key,
   or none was ([[#Encodings and code versions]]). v1 traces (before
   2026-11-12) have none and still read.
+- `\t@<n>` as the last field (v3): the commit tick is the previous
+  instruction's plus n × `tick_unit` ticks; `\t@=<tick>`: the commit tick
+  in full. No `@` field: the same commit tick as the previous instruction.
+  Traces without commit ticks (v1, v2, or `PC_TRACE_TICKS=0`) have no
+  `tick_unit` header and no `@` fields ([[#Commit ticks]]).
 
 ## How the join works: by PC
 
@@ -123,9 +133,11 @@ right before it. This works on the atomic and O3 cores and across switches
 between them. The reducer warns about a switch PC with no event, events
 left over at the end, or a switch tick earlier than its Exec line's tick.
 
-Ticks cannot be used on O3: its Exec lines carry the **fetch** tick, while
-the tracer stamps a commit-time tick (4 ns and 99 ns later for the two
-switches of the O3 check below). On the atomic core the two ticks are equal.
+Ticks cannot be used for the join on O3: its Exec lines lead with the
+**fetch** tick, while the tracer stamps a commit-time tick (4 ns and 99 ns
+later for the two switches of the O3 check below). On the atomic core the
+two ticks are equal. The commit tick of v3 traces ([[#Commit ticks]]) is a
+separate field and is not used for the join either.
 
 **Why some switch ticks are earlier than their Exec tick (O3).** O3's commit
 stage services PC events after it commits an instruction and advances its
@@ -153,9 +165,10 @@ switch are held in memory until that switch names their owner (its `prev`).
 
 ## Exec flags: use the lean set
 
-`--debug-flags=ExecEnable,ExecUser,ExecKernel,ExecMacro,ExecEncoding` (what
-the launcher uses; `ExecEncoding` since 2026-11-12, without it the trace
-has no encodings). With `ExecMicro` off, `exetrace.cc` prints each architectural
+`--debug-flags=ExecEnable,ExecUser,ExecKernel,ExecMacro,ExecEncoding,ExecCommitTick`
+(what the launcher uses; `ExecEncoding` since 2026-11-12, without it the
+trace has no encodings; `ExecCommitTick` since 2026-11-26, without it no
+commit ticks). With `ExecMicro` off, `exetrace.cc` prints each architectural
 instruction once (the macro-op at its last micro-op); with it on, the
 micro-op lines (`0x….  0`, `. 1`) are dropped by the reducer anyway.
 
@@ -211,6 +224,47 @@ it directly.
 - The reducer stops on a mnemonic starting with `E=` (gem5 pads the
   disassembly; a first regex read the encoding as the mnemonic, and
   `verify` could not see it because both sides parsed alike).
+
+## Commit ticks
+
+Since 2026-11-26 each instruction carries the tick it **committed** at, so
+the cycles of any stretch of the committed stream can be measured: for
+example kernel entry, scheduler, switch and exit of a context switch,
+separately.
+
+- **gem5:** `ExecCommitTick` (`src/cpu/exetrace.cc`, in `ExecAll`) prints
+  `C=<tick>` after the PC: `curTick()` when the record is printed. Every
+  CPU prints the record when the instruction commits; the line's leading
+  tick is when the record was made, which on O3 is fetch
+  (`src/cpu/o3/fetch.cc`). On the atomic core both are equal.
+- **Reducer:** writes the step from the previous instruction's commit
+  tick in `tick_unit`s (`--tick-unit`; the launchers pass
+  `PC_TRACE_TICK_UNIT`, default 333 = one cycle at the 3 GHz default
+  `--clk-freq`), and the full tick on the first instruction of the trace,
+  after every task marker (so a trace cut at a marker, as `split_stall.sh`
+  does, still decodes), and for a step that is not a whole number of units
+  (counted as a warning; with another clock, set `PC_TRACE_TICK_UNIT`).
+  `read_pc_trace(path, ticks=True)` appends the commit tick to each
+  instruction; `verify` compares commit ticks too.
+- **Cost:** about 2.3× the trace size: 879 KB against 378 KB without ticks
+  on the 2.2M-instruction O3 check below (0.39 against 0.17 bytes per
+  instruction; level 19: 645 against 321 KB). On a 15G run that is about
+  3 GB more. `PC_TRACE_TICKS=0` leaves them out. Speed not measured.
+- **Check** (2026-11-26, gin-2121 cpt.0, O3 1 + 200K + 2M,
+  `runs/commit-tick-check/run.sh`): `verify` against the stored Exec trace:
+  2,236,568 instructions identical in PC, mnemonic, encoding and commit
+  tick; no step off the 333-tick unit; no commit before its fetch (median
+  lag 35 cycles, p90 327); 70.4% of instructions commit in the same tick as
+  the previous one, 20.6% one cycle later. The commit ticks of the last
+  2,000,002 lines span 3,118,225 cycles against gem5's 3,145,358 region
+  cycles (the line count includes NOPs, so the stretch is a little
+  shorter). The same window through the launcher's pipe: same counts, its
+  slice equal to the tracer's count (`check_pc_slices.sh`).
+- Fixed alongside: `check_pc_slices.sh` matched `nop` against the whole
+  line, so a NOP line carrying an encoding (v2) or a tick (v3) was not
+  counted as a NOP; it now tests the first field. The v1 checks above are
+  unaffected. `split_stall.sh` copies every header line (it took the first
+  three).
 
 ## Footprint, hit rates and branches
 

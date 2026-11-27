@@ -63,7 +63,8 @@ if [ -f "$RUN/pc_trace.zst" ]; then
         | cut -d: -f1)
     zstd -dc "$RUN/pc_trace.zst.orig" | head -c "$OFF" \
         | zstd -q -"$LEVEL" -T0 -o "$RUN/pc_trace.zst"
-    { zstd -dc "$RUN/pc_trace.zst.orig" | head -n 3 | grep '^#'
+    { zstd -dc "$RUN/pc_trace.zst.orig" \
+        | awk '/^#\ttask\t/ || !/^#/ { exit } { print }'
       zstd -dc "$RUN/pc_trace.zst.orig" | tail -c +$((OFF + 1)); } \
         | zstd -q -"$LEVEL" -T0 -o "$RUN/stall/pc_trace.zst"
 fi

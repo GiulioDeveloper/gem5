@@ -48,6 +48,8 @@ DebugFlag('DynInst')
 DebugFlag('ExecEnable',
         'Filter: Enable exec tracing (no tracing without this)')
 DebugFlag('ExecCPSeq', 'Format: Instruction sequence number')
+DebugFlag('ExecCommitTick',
+        'Format: Include the tick the instruction commits (printed) at')
 DebugFlag('ExecEffAddr', 'Format: Include effective address')
 DebugFlag('ExecEncoding',
         'Format: Include the instruction encoding (raw bytes as a word)')
@@ -72,7 +74,8 @@ DebugFlag('PCEvent')
 DebugFlag('Quiesce')
 DebugFlag('Mwait')
 
-CompoundFlag('ExecAll', [ 'ExecEnable', 'ExecCPSeq', 'ExecEffAddr',
+CompoundFlag('ExecAll', [ 'ExecEnable', 'ExecCPSeq', 'ExecCommitTick',
+    'ExecEffAddr',
     'ExecEncoding', 'ExecFaulting', 'ExecFetchSeq', 'ExecOpClass', 'ExecRegDelta',
     'ExecResult', 'ExecSymbol', 'ExecThread',
     'ExecMicro', 'ExecMacro', 'ExecUser', 'ExecKernel',

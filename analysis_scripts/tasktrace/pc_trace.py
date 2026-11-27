@@ -3,13 +3,14 @@
 usage:
   python3 analysis_scripts/tasktrace/pc_trace.py reduce <exec trace> \
       -o <run>/pc_trace.zst [--tasktrace <run>/tasktrace.jsonl] \
-      [--vmlinux <guest vmlinux>] [--level N]
+      [--vmlinux <guest vmlinux>] [--level N] [--tick-unit TICKS]
   python3 analysis_scripts/tasktrace/pc_trace.py verify <exec trace> \
       <pc trace> [--tasktrace <run>/tasktrace.jsonl]
 
 The exec trace is gem5's --debug-file output (plain, .gz or .zst, a named
 pipe, or - for stdin), from the atomic or the O3 core or both. Use
---debug-flags=ExecEnable,ExecUser,ExecKernel,ExecMacro: micro-op lines are
+--debug-flags=ExecEnable,ExecUser,ExecKernel,ExecMacro (plus ExecEncoding
+and ExecCommitTick for the optional fields below): micro-op lines are
 dropped and each architectural instruction is kept once, but ExecFaulting
 (part of the Exec compound flag) adds instructions that did not commit.
 
@@ -23,6 +24,14 @@ Output format (text, one line per committed instruction):
                         when it differs from the last encoding seen under
                         the same decode key, or none was; otherwise it is
                         that last encoding
+  ...\t@<n>             last field (v3, Exec traces with ExecCommitTick):
+                        the instruction committed n tick units after the
+                        previous one (header "#\ttick_unit\t<ticks>")
+  ...\t@=<tick>         its commit tick, absolute, in ticks: on the first
+                        instruction of the trace and after every marker,
+                        and when a step is not a whole number of units.
+                        No @ field: the same commit tick as the previous
+                        instruction (or no commit ticks in the trace)
   #...                  header and marker lines; a task marker is
   #\ttask\t<tick>\t<tgid>\t<pid>\t<u|k>\t<process>\t<comm>
                         every instruction after it, up to the next marker,
@@ -41,7 +50,7 @@ a switch once per pass through __switch_to, when its first instruction is
 next to commit, so the n-th committed instruction at that PC (link address
 + KASLR slide) is the n-th switch: the marker goes right before it. This
 join works on every CPU model; ticks cannot be used, because O3's Exec
-lines carry the fetch tick. On O3 the event fires when the call into
+lines lead with the fetch tick (ExecCommitTick adds the commit tick). On O3 the event fires when the call into
 __switch_to commits, which can precede the fetch of __switch_to's first
 instruction (a late fetch of the call target): the "switch ticks before
 their Exec tick" count, which does not affect the join.
@@ -59,12 +68,12 @@ import sys
 from collections import Counter
 
 # tick: object: [A<asid> ][T<n> : ]0x<pc>[ @sym[+off]][.NN] :
-#     [E=<bytes> ]<disassembly>
+#     [C=<commit tick> ][E=<bytes> ]<disassembly>
 LINE_RE = re.compile(
     r"^(\d+): [^:]+: (?:A\d+ )?(?:T\d+ : )?0x([0-9a-f]+)"
-    r"(?: @\S+)?(\.[ \d]\d)?\s+:\s+(?:E=([0-9a-f]+)\s+)?(\S+)"
+    r"(?: @\S+)?(\.[ \d]\d)?\s+:\s+(?:C=(\d+)\s+)?(?:E=([0-9a-f]+)\s+)?(\S+)"
 )
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 # ExecEncoding prints the ExtMachInst on Arm: the encoding in the low 32
 # bits, decoder state above.
 ENCODING_MASK = 0xFFFFFFFF
@@ -90,18 +99,20 @@ def open_text(path, mode="rt", level=9):
 
 
 def exec_insts(path):
-    """Yield (tick, pc, mnemonic, encoding or None) once per architectural
-    instruction."""
+    """Yield (tick, pc, mnemonic, encoding or None, commit tick or None)
+    once per architectural instruction. tick is the line's leading tick
+    (the fetch tick on O3); the commit tick needs ExecCommitTick."""
     with open_text(path) as f:
         for line in f:
             m = LINE_RE.match(line)
             if not m or m.group(3):  # not an Exec line, or a micro-op
                 continue
-            enc = m.group(4)
-            if m.group(5).startswith("E="):   # the format drifted
-                raise SystemExit(f"cannot parse the encoding: {line!r}")
-            yield (int(m.group(1)), int(m.group(2), 16), m.group(5),
-                   None if enc is None else int(enc, 16) & ENCODING_MASK)
+            commit, enc, mnem = m.group(4), m.group(5), m.group(6)
+            if mnem.startswith(("E=", "C=")):   # the format drifted
+                raise SystemExit(f"cannot parse the Exec line: {line!r}")
+            yield (int(m.group(1)), int(m.group(2), 16), mnem,
+                   None if enc is None else int(enc, 16) & ENCODING_MASK,
+                   None if commit is None else int(commit))
 
 
 def decode_key(pc, tgid):
@@ -182,7 +193,8 @@ class TaskFeed:
         return self.switches.pop(0) if self.switches else None
 
 
-def reduce_trace(src, out, tasktrace=None, vmlinux=DEFAULT_VMLINUX, level=9):
+def reduce_trace(src, out, tasktrace=None, vmlinux=DEFAULT_VMLINUX, level=9,
+                 tick_unit=1):
     feed = TaskFeed(tasktrace)
     link = symbol_address(vmlinux, SWITCH_SYMBOL) if tasktrace else None
     switch_pc = None
@@ -192,12 +204,16 @@ def reduce_trace(src, out, tasktrace=None, vmlinux=DEFAULT_VMLINUX, level=9):
     prev_pc = None
     tgid = -1   # decode-key tgid: -1 until the first switch
     last_enc = {}
+    last_commit = None   # commit tick of the previous instruction
+    absolute = True      # the next commit tick is written in full
     with open_text(out, "wt", level) as real:
         real.write(f"#\tpc_trace\tv{FORMAT_VERSION}\n")
         # Until the first switch, its prev (the owner of everything before
         # it) is unknown when streaming: hold those lines in memory.
         w = io.StringIO()
-        for tick, pc, mnem, enc in exec_insts(src):
+        for tick, pc, mnem, enc, commit in exec_insts(src):
+            if commit is not None and last_commit is None:
+                real.write(f"#\ttick_unit\t{tick_unit}\n")
             if link is not None and switch_pc is None:
                 feed.read_more()
                 if feed.slide is not None:
@@ -223,6 +239,7 @@ def reduce_trace(src, out, tasktrace=None, vmlinux=DEFAULT_VMLINUX, level=9):
                     w.write("#\ttask\t%d\t%s\n" % (tick0, "\t".join(task)))
                     tgid = marker_tgid(task[0])
                     seq = False  # the first line after a marker has its PC
+                    absolute = True  # and its commit tick
             tail = ""
             if enc is not None:
                 key = decode_key(pc, tgid)
@@ -233,6 +250,16 @@ def reduce_trace(src, out, tasktrace=None, vmlinux=DEFAULT_VMLINUX, level=9):
                     stats["encodings written"] += 1
                     if last is not None:
                         stats["encoding changes"] += 1
+            if commit is not None:
+                step = commit - (last_commit or 0)
+                if absolute or step < 0 or step % tick_unit:
+                    tail += f"\t@={commit}"
+                    if not absolute:
+                        stats["commit steps not a whole tick unit"] += 1
+                    absolute = False
+                elif step:
+                    tail += f"\t@{step // tick_unit}"
+                last_commit = commit
             if seq:
                 w.write(f"{mnem}{tail}\n")
             else:
@@ -250,15 +277,17 @@ def reduce_trace(src, out, tasktrace=None, vmlinux=DEFAULT_VMLINUX, level=9):
     return stats, per_task
 
 
-def read_pc_trace(path, encodings=False):
+def read_pc_trace(path, encodings=False, ticks=False):
     """Yield ("task", fields) and ("inst", pc, mnemonic) from a PC trace;
-    with encodings, ("inst", pc, mnemonic, encoding or None).
+    with encodings, ("inst", pc, mnemonic, encoding or None); with ticks,
+    the commit tick (or None: a trace without them) is appended last.
 
     fields = (tick, tgid, pid, kind, process, comm).
     """
     pc = None
     markers, tgid = 0, -1
     last_enc = {}
+    unit, commit = 1, None
     with open_text(path) as f:
         for line in f:
             line = line.rstrip("\n")
@@ -269,46 +298,60 @@ def read_pc_trace(path, encodings=False):
                     if markers >= 2:
                         tgid = marker_tgid(parts[3])
                     yield ("task", tuple(parts[2:8]))
+                elif len(parts) >= 3 and parts[1] == "tick_unit":
+                    unit = int(parts[2])
                 continue
-            line, _, enc = line.partition("\t")
+            line, *fields = line.split("\t")
+            enc = None
+            for fld in fields:
+                if fld.startswith("@="):
+                    commit = int(fld[2:])
+                elif fld.startswith("@"):
+                    commit += int(fld[1:]) * unit
+                else:
+                    enc = fld
             if " " in line:
                 addr, mnem = line.split(" ", 1)
                 pc = int(addr, 16)
             else:
                 pc += 4
                 mnem = line
-            if not encodings:
-                yield ("inst", pc, mnem)
-                continue
-            key = decode_key(pc, tgid)
-            if enc:
-                last_enc[key] = int(enc, 16)
-            yield ("inst", pc, mnem, last_enc.get(key))
+            item = ("inst", pc, mnem)
+            if encodings:
+                key = decode_key(pc, tgid)
+                if enc:
+                    last_enc[key] = int(enc, 16)
+                item += (last_enc.get(key),)
+            yield item + (commit,) if ticks else item
 
 
 def verify(src, reduced, tasktrace=None):
-    """Check the PC trace expands to the Exec trace's PC sequence."""
+    """Check the PC trace expands to the Exec trace's PC sequence, with
+    the encodings and commit ticks where the Exec trace has them."""
     a = exec_insts(src)
-    n = encs = 0
-    for item in read_pc_trace(reduced, encodings=True):
+    n = encs = commits = 0
+    for item in read_pc_trace(reduced, encodings=True, ticks=True):
         if item[0] == "task":
             continue
         try:
-            _, pc, mnem, enc = next(a)
+            _, pc, mnem, enc, commit = next(a)
         except StopIteration:
             print(f"FAIL: PC trace is longer than the Exec trace ({n})")
             return False
-        if (pc, mnem, enc) != item[1:]:
-            print(f"FAIL at instruction {n}: Exec {pc:#x} {mnem} {enc}, "
-                  f"PC trace {item[1]:#x} {item[2]} {item[3]}")
+        if (pc, mnem, enc, commit) != item[1:]:
+            print(f"FAIL at instruction {n}: Exec {pc:#x} {mnem} {enc} "
+                  f"{commit}, PC trace {item[1]:#x} {item[2]} {item[3]} "
+                  f"{item[4]}")
             return False
         n += 1
         encs += enc is not None
+        commits += commit is not None
     if next(a, None) is not None:
         print(f"FAIL: Exec trace is longer than the PC trace ({n})")
         return False
     print(f"OK: {n} instructions match PC for PC"
-          + (f", with their encodings ({encs})" if encs else ""))
+          + (f", with their encodings ({encs})" if encs else "")
+          + (f", with their commit ticks ({commits})" if commits else ""))
     if tasktrace:
         check_counts(tasktrace, reduced)
     return True
@@ -354,6 +397,10 @@ def main():
                    "kernel, which the SPEC guests share)")
     r.add_argument("--level", type=int, default=9,
                    help="compression level (default 9)")
+    r.add_argument("--tick-unit", type=int, default=1,
+                   help="ticks per unit of the commit-tick steps: the core "
+                   "clock period (333 at 3 GHz); a step that is not a whole "
+                   "number of units is written in full (default 1)")
     v = sub.add_parser("verify", help="check a PC trace against its source")
     v.add_argument("exec_trace")
     v.add_argument("pc_trace")
@@ -363,7 +410,7 @@ def main():
     if args.cmd == "reduce":
         stats, per_task = reduce_trace(args.exec_trace, args.out,
                                        args.tasktrace, args.vmlinux,
-                                       args.level)
+                                       args.level, args.tick_unit)
         n, explicit = stats["instructions"], stats["explicit"]
         print(f"{n} instructions ({stats['nops']} NOPs), {explicit} with an "
               f"explicit PC ({n / max(1, explicit):.1f} per run), "
@@ -372,7 +419,8 @@ def main():
             print(f"encodings: {stats['encodings written']} written, "
                   f"{stats['encoding changes']} of them a change at a PC "
                   "already seen", file=sys.stderr)
-        for key in ("switch PCs without a switch event",
+        for key in ("commit steps not a whole tick unit",
+                    "switch PCs without a switch event",
                     "switch events after the last instruction",
                     "switch ticks before their Exec tick"):
             if stats[key]:

@@ -14,7 +14,7 @@ trap 'rm -f "$TMP"' EXIT
 zstd -dc "$RUN/pc_trace.zst" | LC_ALL=C awk -F'\t' '
     /^#\ttask\t/ { if (m++) print tick, n, nop; tick = $3; n = 0; nop = 0; next }
     /^#/ { next }
-    { n++; if ($0 ~ /(^| )nop$/) nop++ }' > "$TMP"
+    { n++; if ($1 ~ /(^| )nop$/) nop++ }' > "$TMP"
 python3 - "$RUN/tasktrace.jsonl" "$TMP" <<'PY'
 import json
 import sys

@@ -1234,3 +1234,20 @@ pages under `runs/sweep/20261110-0949-compare*`. Updated
   `CNTVCT_EL0` reads serialize. Flagged as a conflict on
   [[top-down-accounting]], whose Serialize section said every `MRS`
   serializes and named `TPIDR_EL0` as a cause.
+
+## [2026-11-26] fix | PC trace v3: commit ticks
+- New gem5 debug flag `ExecCommitTick` (`src/cpu/exetrace.cc`,
+  `src/cpu/SConscript`, in `ExecAll`): prints `C=<tick>`, the tick the
+  record is printed at, which is commit; O3's leading Exec tick is fetch.
+- `pc_trace.py` writes format v3: `tick_unit` header, commit-tick steps
+  per instruction, absolute ticks after every marker; `read_pc_trace(...,
+  ticks=True)`, `verify` checks ticks. `pc-trace-lib.sh` turns the flag on
+  (`PC_TRACE_TICKS=0` off, `PC_TRACE_TICK_UNIT` default 333);
+  `pc_footprint.cc` skips the field; `split_stall.sh` copies every header
+  line.
+- Fixed `check_pc_slices.sh`: NOP lines with an encoding or tick were not
+  counted as NOPs (v1 results unaffected).
+- Checked on gin-2121 O3 1 + 200K + 2M (`runs/commit-tick-check/`):
+  `verify` identical for 2,236,568 instructions, ticks included; trace
+  2.3× larger with ticks.
+- Updated [[pc-trace]], [[index]].

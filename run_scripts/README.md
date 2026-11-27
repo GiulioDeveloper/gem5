@@ -28,7 +28,7 @@ analysis scripts read either form.
 PC trace: with `PC_TRACE=1`, `o3-window.sh`, `spec-window.sh` and the sweeps
 also record the compact PC trace that `pc-trace.sh` records
 (`pc_trace.zst`, zstd-compressed as it is written; `PC_TRACE_LEVEL` sets the
-level, default 9). The setup is shared in `tasktrace/pc-trace-lib.sh`. The
+level, default 9; `PC_TRACE_TICKS=0` leaves out the commit ticks, about half the size). The setup is shared in `tasktrace/pc-trace-lib.sh`. The
 whole run is traced, settle and warm-up included.
 
 ## Plain restores

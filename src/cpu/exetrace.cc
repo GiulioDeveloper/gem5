@@ -51,6 +51,7 @@
 #include "debug/ExecAll.hh"
 #include "debug/FmtTicksOff.hh"
 #include "enums/OpClass.hh"
+#include "sim/cur_tick.hh"
 
 namespace gem5
 {
@@ -97,6 +98,12 @@ ExeTracerRecord::traceInst(const StaticInstPtr &inst, bool ran)
     }
 
     ccprintf(outs, " : ");
+
+    // The tick the record is printed at. A CPU prints the record when the
+    // instruction commits, while the line's leading tick is when the record
+    // was made: the same on the simple CPUs, but the fetch tick on O3.
+    if (debug::ExecCommitTick)
+        ccprintf(outs, "C=%d ", curTick());
 
     // The instruction's bytes as the ISA stores them (asBytes), printed as
     // one little-endian word: a PC can hold different instructions over
