@@ -65,6 +65,8 @@ Human-facing outputs: [[publish]].
 - [[2026-11-12-jit-code-versions]]: a PC can hold several instructions (JIT); the PC trace (v2) keeps encodings and the footprint pass counts each encoding at a PC as new code; guest JIT runs no per-line cache maintenance (cached `CTR_EL0` IDC = DIC = 1); 1G rubocop: 38 PCs rewritten, footprint and branches change <0.01%
 - [[2026-11-17-branch-targets]]: distinct taken targets per static branch (mean, weighted by taken and by all executions) from the footprint pass (`branches.tsv`); 1G rubocop: 1.04 per branch outside returns, 1.22 weighted; indirect calls 6.8 and indirect jumps 13 weighted; returns 55; 15G rubocop: 1.04 / 2.04 outside returns, Ruby and Python interpreters ~4.5 weighted; fixed the pass's exception rule (KPTI trampoline entries)
 - [[2026-11-12-miss-count-vs-miss-cost]]: why FDP off (+138% L1I MPKI) costs only ~3% and why agentic gains +43% from a perfect L1D with SPEC-like MPKI: miss latency, L2 miss rate and overlap, not counts; SPEC is bimodal
+- [[2026-12-01-switch-causes]]: every context switch of the traced fe8-l1i1 baseline by kind (thread, spawn, exec, end, returning, kernel thread) and cause (voluntary, yield, exit, time slice, wakeup by a task or an interrupt) from the PC trace; infra excluded (66% of switches): thread 54%, kernel thread 31%, process 15%; interrupts cause 7%
+- [[2026-12-01-kernel-mode-breakdown]]: kernel instructions and cycles by exception (system call by name, page fault, interrupt, switch path, kernel thread) from the PC trace's commit ticks; infra and idle excluded: kernel 14.5% of instructions, 17.6% of cycles, 5–59% per task; system calls 11.7%, faults 4.1% of cycles; who makes the system calls: OpenCode's git snapshots 47% of system-call cycles, tools 38%, OpenCode 14%
 - [[2026-11-12-spec-400m-sweeps]]: SPEC counterparts of the 16 agentic limit-study and front-end configurations at 400M (stamp 20261112-1720, 6 of 16 done): perfect L1D SPEC +47% vs agentic +43%; perfect L2 +37% vs +48%; perfect L1I and TLB still agentic-only; memory-bound underestimates both
 - [[2026-11-13-no-prefetch-cache-hierarchy]]: every cache prefetcher off (`--disable-prefetch`, decoupled front end kept) at width 8 with a 1-cycle L1I, agentic 1B + SPEC 400M (stamp 20261113-1805): IPC −22% SPEC, −18% agentic; where instruction and data accesses are served from and AMAT by level (in flight is the largest data part); L1D blocked up to 82% of cycles (ocio); first reading only
 - [[2026-11-05-front-end-width]]: gem5's 6-wide fetch/decode caps micro-ops into 8-wide rename; `--front-end-width 8` vs 6, agentic 1B + SPEC 200M sweeps launching
@@ -133,6 +135,7 @@ Human-facing outputs: [[publish]].
 
 - [[general-guidance]]: how we make decks: neutral titles, observations in the body, short decks, the figure scripts in `analysis_scripts/presentations/`
 - [[2026-11-10-cache-hierarchy-headroom]]: perfect-cache limit studies, 3 slides (IPC comparison of perfect L1I/L1D/L2/TLB)
+- [[2026-12-01-kernel-mode-context-switches]]: kernel mode and context switches at instruction level; slide 2: switches per task by kind and cause; slide 3: kernel share of cycles per task by exception; slide 4: system calls by caller
 
 ## Sources outside the wiki
 

@@ -1252,6 +1252,42 @@ pages under `runs/sweep/20261110-0949-compare*`. Updated
   2.3× larger with ticks.
 - Updated [[pc-trace]], [[index]].
 
+## [2026-12-01] experiment | Context-switch kinds and causes from the PC trace
+
+New page [[2026-12-01-switch-causes]]. `runs/kernel-cs/cscause.cc` tracks
+exception contexts and the need_resched setter (first `resched_curr`
+since the last `__schedule`) in each PC trace of the traced fe8-l1i1
+baseline; `classify.py` joins them with the task tree. 14,630 switches in
+the 27 windows without the replay infra (which is on one side of 66% of
+switches, excluded at the user's request): thread 54%, kernel thread 31%,
+process 15%; voluntary 53%, yield 13%, wakeup by a task 19%, wakeup in an
+interrupt 7%, time slice 7%, exit 2%. User's choices: five-way cause split
+(plus yield), kernel threads as their own kind, exec as a process kind.
+
+## [2026-12-01] experiment | Kernel mode by exception from the PC trace
+
+New page [[2026-12-01-kernel-mode-breakdown]]. `runs/kernel-cs/kmode.cc`
+attributes every kernel instruction and its commit-tick cycles to the
+exception it runs in (classified at `eret`), kernel threads, or the
+switch path; replay infra and the idle task left out. Kernel 14.5% of
+instructions and 17.6% of cycles over the 27 windows (5–59% per task);
+system calls 11.7% and page faults 4.1% of cycles. Interrupt cost per
+entry (56K cycles) flagged as unchecked.
+
+## [2026-12-01] experiment | Who makes the system calls
+
+[[2026-12-01-kernel-mode-breakdown]]: `kmode.cc` keeps system calls per
+pid; `sys_callers.py` groups them as the sweep summaries do. OpenCode's
+git snapshots make 46.8% of system-call cycles (newfstatat, getdents64,
+openat; babel, fastlane), tool processes 38.1% (javac and chrome futex),
+OpenCode itself 13.8%. Fixed a double count of exceptions open at the end
+of the trace (totals unchanged at the precision shown).
+
+## [2026-12-02] experiment | Why short-lived processes are expensive to exit
+New `runs/kernel-cs/exitprof.cc`: per-exit profile from `do_exit`. git
+`exit_group` costs ~489K cycles per exit; 76% is `__mmput` (address-space
+teardown, IPC 1.10), 9% file close. See [[2026-12-01-kernel-mode-breakdown]].
+
 ## [2026-12-02] meta | runs/ keeps sweeps only; one-offs go to a scratchpad
 Deleted every one-off experiment under `runs/` (25 dirs plus the build logs
 and the compress-existing script; about 1.6 GB of 45 GB). Kept: `runs/sweep/`,
