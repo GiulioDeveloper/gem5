@@ -1,7 +1,7 @@
 ---
 type: entity
 status: current
-updated: 2026-11-14
+updated: 2026-12-07
 sources:
   - configs/garfield/arm/neoverse_v2.py
   - configs/garfield/arm/cache_hierarchy.py
@@ -55,9 +55,18 @@ Private per core (`NeoverseV2CacheHierarchy`, a classic
 | L1D | 64 KiB | 8 | 4/4/4 | 12 | LRU | Stride (degree 8) + SMS |
 | L2 | 2 MiB | 8 | 11/11/11 | 96 | BRRIP | BOP (degree 1) |
 | MMU cache | 8 KiB | 4 | 1/1/1 | 20 | LRU | – |
+| L3 (`--enable-l3` only) | 36 MiB shared | 18 | 32/32/32 | 128 | BRRIP | – |
 | memory | one DDR5-6400 DIMM (`--mem-type`, two 32-bit subchannels as two controllers, 64 B interleaved), 16 GiB | | | | | |
 
-There is no L3. The MMU cache sits in front of the L2 for page-table
+By default there is no L3. With `--enable-l3` the L2s share an L3
+through a coherent crossbar in front of the memory bus. Its parameters
+come from the CMN-700 system level cache of Graviton 4, not from the V2
+core (Chips and Cheese: 36 MB, 68 cycles load-to-use against 11 for an
+L2 hit): the latencies put an L2 miss that hits in the L3 at about 57
+extra cycles. The 18 ways are not published: they are chosen to give
+36 MiB a power-of-two number of sets. It is non-inclusive non-exclusive,
+which in gem5 is `clusivity = "mostly_incl"`: it is filled on misses and
+its evictions do not invalidate the L2s. The MMU cache sits in front of the L2 for page-table
 walks. Values checked against a baseline sweep's `config.ini`
 (2026-10-29). The indirect predictor is `SimpleIndirectPredictor`, 256
 sets × 2 ways. TLBs: [[tlb-hierarchy]] (48-entry L1 iTLB and dTLB, 2,048-entry
@@ -77,6 +86,7 @@ sets × 2 ways. TLBs: [[tlb-hierarchy]] (48-entry L1 iTLB and dTLB, 2,048-entry
 | `--cache-scale N` (1, 2, 4, 8, 16) | multiplies the L1I, L1D and L2 sizes by N (more sets; associativity and latencies unchanged); first used in [[2026-10-23-rubocop-15g-cache-btb-tlb]] |
 | `--perfect-l2` (`--perfect-l2-cycles N`, default 11) | no L2 and no per-core L2 crossbar: the L1s and MMU cache sit on a membus timed like the L2 crossbar, in front of a `SimpleMemory` of N core cycles, so every L1 miss costs an L2 hit, cold misses included; replaces `--mem-type`. See [[2026-11-02-perfect-l2]] |
 | `--perfect-l1i` (`--perfect-l1i-cycles N`, default 2) | O3 fetch reads every fetch block functionally and delivers it after N cycles (`perfectICache`), so the L1I always hits, cold misses included; the caches see no instruction traffic, so data gets the whole L2; the FDP prefetcher is detached, the decoupled front end stays on; counted in `fetch.perfectICacheReads`. See [[2026-11-03-perfect-l1i]] |
+| `--enable-l3` (`--l3-size`, `--l3-assoc`) | adds the shared L3 above (default 36MiB, 18 ways). Size / (64 B × ways) must be a power of two: with 18 ways use 9, 18, 36 or 72MiB, or also set `--l3-assoc`. Not scaled by `--cache-scale`; rejected with `--perfect-l2` (2026-12-07) |
 | `--front-end-width N` | sets `fetchWidth` and `decodeWidth` to N micro-ops (default 6). gem5 cracks at fetch, so at 6 rename (8) never fills. See [[2026-11-05-front-end-width]] |
 | `--clk-freq`, `--mem-type`, `--mem-size` | clock, DRAM preset, guest RAM (must match the checkpoint) |
 | `--progress-interval` | heartbeat with IPC and KIPS; always use `10kHz` on restores |
