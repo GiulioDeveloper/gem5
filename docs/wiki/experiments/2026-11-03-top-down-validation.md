@@ -1,9 +1,9 @@
 ---
 type: experiment
 status: open
-updated: 2026-11-03
+updated: 2026-12-02
 sources:
-  - runs/topdown/
+  - src/cpu/o3/tdm.cc
   - "[[top-down-accounting]]"
 tags: [top-down, validation, front-end]
 ---
@@ -31,27 +31,17 @@ window per workload: provisional.
 
 - Code: `gfdev` (`f15bdb37f0`) + merge of `topdown-pr2392` + fixes
   ([[top-down-accounting]]); committed 2026-11-04.
-- `runs/topdown/validate.sh`: 3 SPEC (`spec-window.sh`) and 2 agentic
-  (`o3-window.sh`) windows, 1 settle + 5M warm-up + 30M detailed in 5M
-  blocks; plus the jq-2598 2M + 5M window of
-  `runs/perfect-l1i/validate/baseline` for a perturbation check.
-- Outputs: `runs/topdown/merged/` (as merged, upstream formulas),
-  `runs/topdown/fixed/` (fixed). Tables: `runs/topdown/td_table.py
-  --formulas pr|fixed` (sums the counters over blocks, then applies the
-  formulas), `runs/topdown/{pr,fixed}.csv`.
+- Runs: the 30M windows (3 SPEC, 2 agentic), each on two builds, as
+  merged (upstream formulas) and fixed; and the perturbation check.
 
 ## Results
 
-**Perturbation:** against the pre-merge baseline, both builds differ only in
-the 5 host stats × 5 blocks (`runs/topdown/perturb_diff.py`).
+**Perturbation** (perturbation check): against the pre-merge baseline,
+both builds differ only in the 5 host stats × 5 blocks.
 
-**Non-perturbation, final code (2026-11-04):** the pre-merge `gfdev`
-(`f15bdb37f0`, built in a worktree) and the merged tree (back-end split
-removed) on rubocop-13560, gin-2121, 727.cppcheck_r and 723.llvm_r, 5M +
-20M in 1M blocks: **0 differing simulated values**, 20 blocks each, no
-reference stat missing; the merge only adds 27 top-down stats. Host time
-+1.0 to +3.6%. `runs/topdown/nonperturb.sh`, outputs
-`runs/topdown/nonperturb/{ref,new}/`.
+**Non-perturbation, final code (2026-11-04)** (non-perturbation check):
+**0 differing simulated values**, 20 blocks each, no reference stat
+missing; the merge only adds 27 top-down stats. Host time +1.0 to +3.6%.
 
 **Fixed formulas** (fractions of slots; UPC = committed micro-ops per
 cycle):
@@ -86,11 +76,7 @@ L1I miss rate is 0.05%.
 The 30M SPEC picks (llvm, stockfish) are at the front-end-heavy end of
 SPEC, so the user asked for longer windows on representative checkpoints:
 727.cppcheck_r and rubocop-13560, each near its suite's median IPC and L1I
-MPKI in [[2026-10-14-baseline-sweep]]. 1 settle + 50M warm-up + 400M
-detailed, 1M blocks, compressed stats; each also with `--perfect-l1i`
-(2-cycle reads, the default) and `--perfect-l1i --perfect-l1i-cycles 1`.
-`runs/topdown/long.sh`, `long-lat1.sh`; outputs `runs/topdown/long/`,
-table `runs/topdown/long.csv`.
+MPKI in [[2026-10-14-baseline-sweep]] (400M windows).
 
 | run | FE | lat. | resteer | bw. | BS | BE | memory | DRAM | core | RET | UPC | idle % | L1I MPKI | icWait % |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -159,3 +145,14 @@ Serialize bound: rubocop 0.053-0.061, cppcheck 0.001.
   on hardware).
 - Run it over the sweep: the relaunched perfect L1I/L2 sweeps will carry
   these counters.
+
+## Checks and one-offs
+
+- **30M windows**: 723.llvm_r, 706.stockfish_r, 710.omnetpp_r, jq-2598, gin-2121;
+  1 settle + 5M warm-up + 30M detailed in 5M blocks; counters summed over blocks.
+- **perturbation check**: the jq-2598 2M + 5M window of [[2026-11-03-perfect-l1i]]
+  on both builds; every stat diffed block by block against the pre-merge run.
+- **non-perturbation check**: pre-merge `gfdev` (`f15bdb37f0`) vs the merged tree, rubocop-13560,
+  gin-2121, 727.cppcheck_r, 723.llvm_r, 5M + 20M in 1M blocks; diffed as above.
+- **400M windows**: 727.cppcheck_r and rubocop-13560, 1 settle + 50M warm-up + 400M detailed
+  in 1M blocks; baseline, `--perfect-l1i` (2 cycles) and `--perfect-l1i-cycles 1`.

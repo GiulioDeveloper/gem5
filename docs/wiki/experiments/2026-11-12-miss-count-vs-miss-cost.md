@@ -1,12 +1,8 @@
 ---
 type: experiment
 status: open
-updated: 2026-11-13
+updated: 2026-12-02
 sources:
-  - runs/metric-why/deep_stats.py
-  - runs/metric-why/deep_stats.csv
-  - runs/metric-why/pl1d_corr.py
-  - runs/metric-why/pl1d_corr.csv
   - runs/sweep/20261104-1115-base/
   - runs/sweep/20261104-1115-nofdp/
   - runs/sweep/20261106-2004-pl1d/
@@ -41,12 +37,11 @@ Two things from the 1B sweeps looked inconsistent:
 
 ## Setup
 
-No new simulation. Raw counters summed over all stats blocks of each run
-(`runs/metric-why/deep_stats.py`, output `deep_stats.csv`), from
-`runs/sweep/20261104-1115-{base,nofdp}`, `20261106-2004-pl1d` (27 agentic
-tasks, 1B instructions each) and `20261105-1143-spec-fe6` (26 SPEC
-SimPoints, 200M, same machine: width 6, 2-cycle L1I, FDP on). Per-task
-correlations: `runs/metric-why/pl1d_corr.py` (`pl1d_corr.csv`). Medians
+No new simulation. Metrics derived from raw counters summed per run
+(counter sums) over `runs/sweep/20261104-1115-{base,nofdp}`,
+`20261106-2004-pl1d` (27 agentic tasks, 1B instructions each) and
+`20261105-1143-spec-fe6` (26 SPEC SimPoints, 200M, same machine: width 6,
+2-cycle L1I, FDP on); per-task correlations (pl1d correlations). Medians
 over tasks unless stated. Definitions:
 
 - **primary miss**: an L1D/L1I demand miss that allocates an MSHR
@@ -133,7 +128,7 @@ bound **−12** (memory −7, core −4), bad speculation −3, retiring 0.
 ### What predicts the perfect-L1D gain (27 agentic tasks)
 
 Pearson r of base metrics with the per-task pl1d IPC gain and with cycles
-saved per 1,000 instructions (`pl1d_corr.py`):
+saved per 1,000 instructions (pl1d correlations):
 
 | base metric | r (gain) | r (cycles saved) |
 |---|---|---|
@@ -255,3 +250,11 @@ mean over 27 tasks, total 310):
   stalls are under 0.3% of cycles (median, base), but IQ-full stalls are
   19% (SPEC 8%): instructions waiting on missing loads may fill the IQ
   first. Not checked per load.
+
+## Checks and one-offs
+
+- **counter sums**: per run, the raw counters summed over all stats blocks of
+  `stats.tsv.zst`, metrics derived as defined in Setup.
+- **pl1d correlations**: each agentic task's perfect-L1D IPC gain set against
+  its base-sweep metrics; atomics and exclusive bypasses per 1,000
+  instructions read from the pl1d runs.

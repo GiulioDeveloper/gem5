@@ -1,14 +1,10 @@
 ---
 type: experiment
 status: current
-updated: 2026-11-12
+updated: 2026-12-02
 sources:
-  - runs/jit-footprint/sync_counts.tsv
-  - runs/jit-footprint/raw-exec/
-  - runs/jit-footprint/synth/
-  - runs/jit-footprint/regress/
-  - runs/jit-footprint/rubocop-1g/
   - runs/rubocop-15G/cache8x/pc_trace.zst
+  - run_scripts/tasktrace/pc-trace.sh
   - src/cpu/exetrace.cc
   - analysis_scripts/tasktrace/pc_trace.py
   - analysis_scripts/tasktrace/pc_footprint.cc
@@ -23,7 +19,8 @@ address over time, so a PC can stand for several instructions and a branch
 for several branches. The PC trace now records each instruction's encoding
 where it is new at its PC (format v2, [[pc-trace#Encodings and code
 versions]]), and the footprint pass counts every later encoding at a PC as
-a new instruction, and its line as a new line. Validated end to end. On a
+a new instruction, and its line as a new line. Validated end to end
+(Checks and one-offs). On a
 1G-instruction rubocop window rewriting in place is rare: 38 PCs, all in
 OpenCode's main thread, against 236 calls of its cache-flush routine, so
 the JIT mostly writes new code at new addresses, which address-based
@@ -41,17 +38,13 @@ which code changed?
 
 - Sync instructions: the 15.2G-instruction PC trace of
   `runs/rubocop-15G/cache8x` (v1, mnemonics only), scanned per process and
-  mode (`runs/jit-footprint/sync_scan.cc`, 8.5 min).
+  mode (sync scan).
 - gem5: new debug flag `ExecEncoding` (`src/cpu/exetrace.cc`): prints
   `E=<bytes>` before the disassembly, the instruction's bytes as the ISA
   stores them (`StaticInst::asBytes`; on Arm the `ExtMachInst`, encoding in
   the low 32 bits). Off by default; part of `ExecAll`, not of `Exec`.
-- Raw check run: rubocop-13560, atomic, 30M instructions, raw Exec trace
-  with `ExecEncoding` and `ExecResult` (`runs/jit-footprint/raw-exec.sh`,
-  2 min).
-- Real run: rubocop-13560, atomic, 1G instructions, through
-  `pc-trace.sh` (the live pipe, the launcher's flags now include
-  `ExecEncoding`): `runs/jit-footprint/rubocop-1g/`.
+- Two rubocop-13560 runs on the atomic core: a raw Exec trace of 30M
+  instructions (30M raw run) and a 1G-instruction PC trace (1G run).
 
 ## Results
 
@@ -69,7 +62,7 @@ which code changed?
   IDC and the `ic ivau` loop on DIC. All 4,022 calls run the same 9
   instructions (`dsb ish`, `isb`): no per-line maintenance, so the trace
   cannot tell which code was written.
-- The cached value is `0xb444c004` (raw run, `ExecResult`): IDC = DIC = 1.
+- The cached value is `0xb444c004` (30M raw run, `ExecResult`): IDC = DIC = 1.
   gem5's own `CTR` has both clear (`0x8444c004`;
   `src/arch/arm/regs/misc.cc`, `MISCREG_CTR`). The value looks like a real
   Neoverse-class `CTR_EL0` (bit 31 RES1, DIC, IDC, line sizes 64 B,
@@ -80,19 +73,6 @@ which code changed?
 - So detecting rewrites from the instructions themselves (their encodings)
   is the only route; the flush calls only mark when code was installed.
 
-### Validation
-
-| check | result |
-|---|---|
-| raw 30M run: `pc_trace.py verify` (PC, mnemonic and encoding of every instruction, rebuilt from the v2 trace) | identical, 30,000,001 instructions; 49/49 slices equal to the tracer's count |
-| encodings vs the stream (`runs/jit-footprint/check_encodings.py`): taken direct branches (b, bl, b.cond, cbz, tbz) whose encoded offset gives the next PC | 2,570,748 of 2,570,748 (365 more interrupted into an exception vector); 0 mnemonic mismatches; all 332,215 NOPs `d503201f` |
-| hand-made trace with two rewrites, two flips back and a branch re-pointed (`runs/jit-footprint/synth/`) | every count as worked out by hand (distinct instructions 8, of which 2 later versions; lines 4, 1 later version; 10 line accesses, 4 cold, 1 on a rewritten line; LRU hits at 2 and 4 lines) |
-| v1 trace, old pass (HEAD) vs new, 300M-line prefix of the 15G rubocop trace (`runs/jit-footprint/regress/`) | every old column of all six TSVs identical; the new columns all zero |
-| an encoding-parsing bug found on the way | the first regex took `E=…` as the mnemonic (gem5 pads the disassembly); `verify` passed because both sides parsed alike. Fixed, and the reducer now stops on a mnemonic starting with `E=` |
-
-Trace size: the raw 30M window is 1.76 MB as v2 (340,661 encodings
-written, 0.059 bytes per instruction).
-
 ### Rewrites seen
 
 30M raw window: 4 PCs rewritten, all in OpenCode's main thread, all in one
@@ -101,10 +81,8 @@ written, 0.059 bytes per instruction).
 repatching). Each kept its mnemonic, so a mnemonic-based detection
 (`--mnemonic-versions` on v1 traces) would have missed all four.
 
-1G run (`runs/jit-footprint/rubocop-1g/`, atomic, 1,000,000,001
-instructions, 1,600 switches, 17 execs; trace 31.6 min at 528K
-instructions/s, reducer and gem5 peak 3.5 GB; trace 34.5 MB, 0.035 bytes
-per instruction, the same as v1; pass 214 s and 1.8 GB):
+1G run (1,000,000,001 instructions, 1,600 switches, 17 execs; trace
+34.5 MB, 0.035 bytes per instruction, the same as v1):
 
 | | OpenCode (all its instances) |
 |---|---|
@@ -171,3 +149,29 @@ pass's later versions.
   had been rewritten before the fork.
 - ~~`report.html` does not show the rewrite columns yet.~~ Done
   2026-11-17: a *Rewritten (JIT)* column and table columns per thread.
+
+## Checks and one-offs
+
+- **sync scan**: a C++ scanner over the 15G v1 trace counting `dc`, `ic`,
+  `isb`, `dsb`, `msr`, `sys`, `svc` per process and kernel/user mode.
+- **30M raw run**: rubocop-13560, atomic, 30M instructions, raw Exec trace
+  with `ExecEncoding` and `ExecResult` plus the task trace. As v2: 1.76 MB,
+  340,661 encodings written, 0.059 bytes per instruction.
+- **1G run**: rubocop-13560, atomic, 1G instructions through `pc-trace.sh`
+  with `ExecEncoding`; traced at 528K instructions/s, peak 3.5 GB.
+- **verify**: `pc_trace.py verify` on the 30M raw run, every PC, mnemonic and
+  encoding rebuilt from the v2 trace: identical, 30,000,001 instructions;
+  49/49 slices equal to the tracer's count.
+- **branch-offset check**: on the 30M v2 trace, taken direct branches (b, bl,
+  b.cond, cbz, tbz) whose encoded offset gives the next PC: 2,570,748 of
+  2,570,748 (365 more interrupted into an exception vector); 0 mnemonic
+  mismatches; all 332,215 NOPs `d503201f`.
+- **hand-made trace**: two rewrites, two flips back and a branch re-pointed:
+  every count as worked out by hand (distinct instructions 8, of which 2
+  later versions; lines 4, 1 later version; 10 line accesses, 4 cold, 1 on a
+  rewritten line; LRU hits at 2 and 4 lines).
+- **v1 regression**: old pass vs new on a 300M-line prefix of the 15G trace:
+  every old column of all six TSVs identical; the new columns all zero.
+- **parsing bug** found on the way: the first regex took `E=…` as the
+  mnemonic (gem5 pads the disassembly) and `verify` passed because both sides
+  parsed alike. Fixed; the reducer now stops on a mnemonic starting `E=`.

@@ -1,7 +1,7 @@
 ---
 type: concept
 status: draft
-updated: 2026-11-18
+updated: 2026-12-02
 sources:
   - src/cpu/o3/tdm.cc
   - src/cpu/o3/rename.cc
@@ -108,8 +108,7 @@ Idle cycles: rename charges them as front-end latency if it was running or
 idle (in the refill window: bad speculation); the back end charges them to
 the state it went idle in (ROB, deepest load, SQ).
 On the agentic sweeps idle cycles are 6.6% of cycles in `base` and 0.3% with
-a perfect L1I (medians of 27 tasks, `runs/fe-pl1d-pl1i/why_fe.md`), so
-they are mostly instruction-miss waits (inferred from the data, not
+a perfect L1I (idle-cycle readout), so they are mostly instruction-miss waits (inferred from the data, not
 checked in the code).
 
 ## Serialize
@@ -213,7 +212,8 @@ instructions):
   model, not instruction misses ([[2026-11-03-top-down-validation]]).
 - Fractions are per window only after summing the raw counters over stats
   blocks; per-block fractions are not averaged
-  ([[aggregating-metrics]]). `runs/topdown/td_table.py` does this.
+  ([[aggregating-metrics]]). The readouts of
+  [[2026-11-03-top-down-validation]] did this.
 
 ## Known problems
 
@@ -240,7 +240,7 @@ fixed (2026-11-13, uncommitted).
 > the agentic sweeps it is at most 0.076 of slots at the median of
 > `20261104-1115-base` (front-end bound 0.416) and at most 0.023 on
 > `20261106-2004-pl1d-pl1i` (0.513): one full rename width per stall
-> event, an upper bound (`runs/microbench-tma/agentic-bound/`). Existing
+> event, an upper bound (rename-stall bound). Existing
 > sweeps, viewers and pages carry the old numbers; the exact effect needs
 > a rerun. The same slots are missing from back-end bound.
 
@@ -311,3 +311,10 @@ upstream (idle cycles, overlapping mispredicts, the LSQ `mainReq` assert)
 are handled here: idle cycles above; overlapping squashes reset one refill
 window instead of adding a fixed penalty each; split loads take the deepest
 fragment.
+
+## Checks and one-offs
+
+- **idle-cycle readout**: idle cycles over total cycles, counters summed over
+  each run's blocks, median of the 27 tasks of `runs/sweep/20261104-1115-base` and `-pl1i`.
+- **rename-stall bound**: medians over tasks of rename's SQ-full, LQ-full and
+  register-full stall events, each charged a full rename width.

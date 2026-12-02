@@ -1,14 +1,12 @@
 ---
 type: howto
 status: current
-updated: 2026-11-26
+updated: 2026-12-02
 sources:
   - analysis_scripts/tasktrace/pc_trace.py
   - "[[2026-11-12-jit-code-versions]]"
   - run_scripts/tasktrace/pc-trace.sh
   - "[[2026-11-17-branch-targets]]"
-  - runs/old-tests/traced-test/
-  - runs/commit-tick-check/
   - src/cpu/exetrace.cc
 tags: [trace, pc, footprint, tracer]
 ---
@@ -51,9 +49,8 @@ The same trace on a window in stats blocks, or on every run of a sweep:
 `PC_TRACE=1` with `o3-window.sh`, `spec-window.sh`, `sweep.sh` or
 `smart_sweep.sh` (all share `run_scripts/tasktrace/pc-trace-lib.sh`;
 `PC_TRACE_LEVEL` sets the zstd level, default 9). The whole run is traced,
-settle and warm-up included. Checked on a gin-2121 O3 window (200K warm-up,
-1M detailed, 2026-11-02): 1.22M instructions in a 77 KB trace. Its speed cost
-on O3 has not been measured.
+settle and warm-up included. Checked (O3 launcher window): 1.22M
+instructions in a 77 KB trace. Its speed cost on O3 has not been measured.
 
 On an existing Exec trace file (plain, `.gz` or `.zst`):
 
@@ -135,7 +132,7 @@ left over at the end, or a switch tick earlier than its Exec line's tick.
 
 Ticks cannot be used for the join on O3: its Exec lines lead with the
 **fetch** tick, while the tracer stamps a commit-time tick (4 ns and 99 ns
-later for the two switches of the O3 check below). On the atomic core the
+later for the two switches of o3-check). On the atomic core the
 two ticks are equal. The commit tick of v3 traces ([[#Commit ticks]]) is a
 separate field and is not used for the join either.
 
@@ -152,7 +149,7 @@ reducer counts these as "switch ticks before their Exec tick". They are rare
 and follow the front end: on the 15G rubocop runs 68 (baseline), 46
 (infinite BTB + L2 TLB), 38 (×4 caches), 16 (×8), 17 (both + ×4) and 1
 (both + ×8) of about 20K switches each. The join is by PC count, so it is
-unaffected (every slice still matches, see Validation); only a marker's tick
+unaffected (every slice still matches: 15G slice check); only a marker's tick
 can be a few cycles before its instruction's fetch. The cause is read from
 the code and fits the per-configuration counts; no individual case was
 traced.
@@ -175,25 +172,10 @@ micro-op lines (`0x….  0`, `. 1`) are dropped by the reducer anyway.
 > [!warning] `ExecFaulting` adds instructions that did not commit
 > The full `Exec` compound flag includes `ExecFaulting`, which prints an
 > instruction that faults (e.g. a page-faulting `stp`) before the exception
-> vector; it then executes again after the handler. In the
-> `runs/old-tests/traced-test` sample this added 3 instructions to 2,000,004. The lean
+> vector; it then executes again after the handler. In the stored atomic
+> Exec sample (atomic 2M verify) this added 3 instructions to 2,000,004. The lean
 > set leaves it out, and the live trace then matches the tracer's
 > instruction counts exactly (1,756,030 before the first switch).
-
-## Validation (2026-10-23, gin-2121 cpt.0)
-
-| check | result |
-|---|---|
-| atomic, 2M instructions: expand the PC trace, compare with the source Exec trace | identical, 2,000,004 instructions PC for PC (`verify`) |
-| atomic: instructions between switches vs the tracer's `insts` | equal (1/1 complete slice) |
-| atomic, live pipe run vs the stored sample | identical apart from the sample's 3 faulting lines |
-| O3, 1 + 0.5M warm-up + 2M detailed (`runs/old-tests/traced-test/o3-check`): expand vs Exec trace | identical, 2,538,421 instructions; both switches on `switch_pc` |
-| O3: instructions between switches vs the tracer's `insts` | equal once NOPs are excluded (O3's count leaves them out; `verify` reports both) |
-| O3 on rubocop-13560 (1 + 1M + 20M), live through the pipe | 62 switch events, 62 switch markers, no warnings; all 61 complete slices equal to the tracer's count without NOPs |
-| O3, 15G instructions (rubocop, all six runs; four after the stall split): instructions between switches vs the tracer's `insts` (`check_pc_slices.sh`) | every complete slice equal without NOPs (20,213–22,631 per run, none different). The reducer's "switch ticks before their Exec tick" warning (1–68 per run) does not affect the pairing (why it appears: above) |
-| rechecked 2026-11-02 | o3-check `verify`: identical, 2,538,421 instructions, its complete slice equal; rubocop-smoke: 61/61 slices equal, 62/62 markers on `switch_pc`; rubocop-15G `normal` (68 warnings): 20,213 slices equal, 0 different |
-| footprint pass, 2026-10-27: count check at every marker | 0 off on O3 (o3-check, rubocop-smoke, launcher-check, rubocop cache8x) and on the atomic `fifo-check`; the stored atomic sample is off at its first switch by its 3 faulting lines (see the warning above) |
-| size | 2.3 MB of raw text with no mnemonics (run-length) → this format 10.6 MB raw, 138 KB zstd-9 (113 KB zstd-19) |
 
 ## Encodings and code versions
 
@@ -215,9 +197,9 @@ it directly.
   second marker (those before the first switch, whose owner the reducer
   learns only at that switch). The reducer writes an encoding when it is
   new or changed under its key, so every encoding is rebuilt from the
-  trace alone, without exec events. On the 30M check: 340,661 encodings
+  trace alone, without exec events. On the encoding check: 340,661 encodings
   written, the trace 1.76 MB (0.059 bytes per instruction).
-- **Checks** (2026-11-12, rubocop-13560, atomic 30M): `verify` rebuilds PC,
+- **Checks** (encoding check): `verify` rebuilds PC,
   mnemonic and encoding of every instruction (30,000,001 identical); every
   taken direct branch's encoded offset gives its next PC (2,570,748, 0
   wrong); all NOPs `d503201f`.
@@ -247,11 +229,10 @@ separately.
   `read_pc_trace(path, ticks=True)` appends the commit tick to each
   instruction; `verify` compares commit ticks too.
 - **Cost:** about 2.3× the trace size: 879 KB against 378 KB without ticks
-  on the 2.2M-instruction O3 check below (0.39 against 0.17 bytes per
+  on the commit-tick check (0.39 against 0.17 bytes per
   instruction; level 19: 645 against 321 KB). On a 15G run that is about
   3 GB more. `PC_TRACE_TICKS=0` leaves them out. Speed not measured.
-- **Check** (2026-11-26, gin-2121 cpt.0, O3 1 + 200K + 2M,
-  `runs/commit-tick-check/run.sh`): `verify` against the stored Exec trace:
+- **Check** (commit-tick check): `verify` against the stored Exec trace:
   2,236,568 instructions identical in PC, mnemonic, encoding and commit
   tick; no step off the 333-tick unit; no commit before its fetch (median
   lag 35 cycles, p90 327); 70.4% of instructions commit in the same tick as
@@ -259,7 +240,7 @@ separately.
   2,000,002 lines span 3,118,225 cycles against gem5's 3,145,358 region
   cycles (the line count includes NOPs, so the stretch is a little
   shorter). The same window through the launcher's pipe: same counts, its
-  slice equal to the tracer's count (`check_pc_slices.sh`).
+  slice equal to the tracer's count.
 - Fixed alongside: `check_pc_slices.sh` matched `nop` against the whole
   line, so a NOP line carrying an encoding (v2) or a tick (v3) was not
   counted as a NOP; it now tests the first field. The v1 checks above are
@@ -359,10 +340,9 @@ and 7.8 GB on 15.2G instructions (rubocop cache8x, 2026-10-27).
   weights are equal), with the largest bin's values. Only whole bins
   count (own: the thread reached N; run: the window ended before the
   trace did); a thread with none, shorter than one bin, reports its
-  partial bin, which is its whole stream (`partial_only`). Checked on a
-  20M-instruction prefix against a brute-force count, both cuts, all
-  threads without an exec; a bin larger than the stream reproduces
-  `threads.csv` exactly. `report.html` switches between the whole stream
+  partial bin, which is its whole stream (`partial_only`). Both cuts
+  match a brute-force count (bins check); a bin larger than the stream
+  reproduces `threads.csv` exactly. `report.html` switches between the whole stream
   and the bins (and the cut); the code-size and branch columns
   follow it, the repeat distances and misses stay whole-stream, and a
   growth plot shows the picked threads' code size and distinct taken
@@ -383,10 +363,10 @@ and 7.8 GB on 15.2G instructions (rubocop cache8x, 2026-10-27).
   bound), `*_rw_cold` (cold misses on rewritten lines). `summary.md` has a
   *Rewritten code* section when there are any. On a v1 trace every PC has
   one version and the output is the same as before (every old column
-  identical on a 300M-line prefix of the 15G rubocop trace);
+  identical: v1 regression check);
   `--mnemonic-versions` takes the mnemonic as the encoding there, a lower
   bound that misses JIT patching (new immediates and branch targets keep
-  the mnemonic). Checked against a hand-made trace with known rewrites.
+  the mnemonic). Passes the rewrite check.
 - **Branches:** distinct addresses of `b.cond`/`cbz`/`cbnz`/`tbz`/`tbnz`
   (cond), `b`, `bl`, `blr*`, `br*`, `ret*`, `eret*`; *taken* when the next
   instruction is not at PC + 4. An exception entry is not a taken branch:
@@ -408,7 +388,7 @@ and 7.8 GB on 15.2G instructions (rubocop cache8x, 2026-10-27).
   mean targets (`tmean_`) and the mean weighted by taken executions
   (`twavg_`). Kernel branches count in every thread that ran them, so
   summed over threads they exceed the per-branch totals; taken
-  executions sum exactly (checked on the 1G window, every type).
+  executions sum exactly (target-sum check).
 - **Branch targets** (`branches.tsv`, since 2026-11-17): per static branch
   (address space, PC and code version), its executions, taken executions
   and distinct taken targets. `branch_targets.csv` and the *Branch
@@ -445,3 +425,37 @@ and 7.8 GB on 15.2G instructions (rubocop cache8x, 2026-10-27).
   them off.
 - `report.html` is ~2.8 MB with the bins. Before 2026-10-30 its "All
   numbers" table never rendered (its default sort key named no column).
+
+## Checks and one-offs
+
+Validation of 2026-10-23 on gin-2121 cpt.0 unless named; the runs were not kept.
+- **atomic 2M verify**: 2M atomic instructions, the PC trace expanded against the
+  stored Exec sample (`verify`): identical, 2,000,004 PC for PC; 1/1 slice equal.
+- **live vs stored**: the same atomic window through the pipe against the stored
+  sample: identical apart from the sample's 3 faulting lines.
+- **o3-check**: O3 1 + 0.5M warm-up + 2M, expanded vs the Exec trace: identical,
+  2,538,421 instructions, both switches on `switch_pc`, slices equal without NOPs.
+- **NOP rule**: O3's slice count leaves NOPs out (`verify` reports both counts);
+  the slices match only once they are excluded.
+- **rubocop-smoke**: O3 rubocop-13560, 1 + 1M + 20M through the pipe: 62 events,
+  62 markers, no warnings; all 61 complete slices equal without NOPs.
+- **15G slice check**: `check_pc_slices.sh` on all six 15G rubocop runs (four after
+  the stall split): 20,213–22,631 slices each, all equal; 1–68 early-switch-tick warnings.
+- **recheck 2026-11-02**: o3-check `verify` identical (2,538,421), slice equal;
+  rubocop-smoke 61/61, 62/62 on `switch_pc`; 15G `normal`: 20,213 equal, 0 off.
+- **footprint marker count** (2026-10-27): 0 off on O3 (o3-check, rubocop-smoke,
+  launcher-check, rubocop cache8x), atomic `fifo-check`; stored sample off by its 3.
+- **size**: the 2M sample as raw run-length text with no mnemonics 2.3 MB; this
+  format 10.6 MB raw, 138 KB zstd-9 (113 KB zstd-19).
+- **O3 launcher window** (2026-11-02): `PC_TRACE=1` `o3-window.sh` on gin-2121,
+  200K warm-up + 1M detailed.
+- **encoding check** (2026-11-12): rubocop-13560, 30M atomic, v2 trace, `verify`
+  and every taken direct branch's offset against its next PC.
+- **commit-tick check** (2026-11-26): gin-2121 cpt.0, O3 1 + 200K + 2M; the full
+  Exec trace (encodings, commit ticks) reduced offline; same window via the pipe.
+- **bins check**: a 20M-instruction prefix, both cuts, every thread without an
+  exec, against a brute-force count.
+- **v1 regression check**: a 300M-line prefix of the 15G rubocop trace, old vs new pass.
+- **rewrite check**: the code-versions pass on a hand-made trace with known rewrites.
+- **target-sum check**: per-thread taken executions vs per-branch totals, 1G
+  window, every type.

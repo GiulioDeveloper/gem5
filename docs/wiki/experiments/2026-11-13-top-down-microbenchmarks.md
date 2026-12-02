@@ -1,9 +1,8 @@
 ---
 type: experiment
 status: open
-updated: 2026-11-13
+updated: 2026-12-02
 sources:
-  - runs/microbench-tma/
   - src/cpu/o3/tdm.cc
   - src/cpu/o3/rename.cc
   - "[[top-down-accounting]]"
@@ -30,9 +29,9 @@ streaming stores, random branch). Three problems showed up:
    (0.80) because fetch waits on an L1I hit after every taken branch
    ([[2026-11-03-perfect-l1i]]).
 
-One run per kernel, SE mode. The Results tables are from before the fix
-(outputs kept in `out/pf-off-before-fix/` and `kernels/before-fix/`);
-[[#The fix]] has the numbers after it.
+One run per kernel, SE mode. The Results tables are from before the fix;
+[[#The fix]] has the numbers after it. The binaries and outputs are not
+kept; the setup and the VRG and split-kernel runs say how to rebuild them.
 
 ## Setup
 
@@ -44,14 +43,11 @@ One run per kernel, SE mode. The Results tables are from before the fix
   is the region.
 - Compiler: `aarch64-linux-gnu-gcc` 15.2, static binaries.
 
-**VRG suite** (`runs/microbench-tma/`): 12 of the Vertical Research Group
-microbenchmarks, sources in `src/`, built by `build.sh` (`-O3`,
-`-fno-ipa-pure-const`; `-fno-if-conversion` on the `CC*` ones), run by
-`run.sh`, read by `td_micro.py`. Outputs `out/pf-off/`.
+**VRG suite:** 12 of the Vertical Research Group microbenchmarks (VRG
+runs).
 
-**Split kernels** (`runs/microbench-tma/kernels/`): `kern.c`, hand-written
-assembly loops, built and run by `build_run.sh`, read by `report.py`.
-Outputs `out/{base,fe8}/`, tables `report-{base,fe8}.txt`.
+**Split kernels:** hand-written assembly loops, one binary per kernel and
+level, run on both front ends below (split-kernel runs).
 
 | kernel | loop body | ground truth |
 |---|---|---|
@@ -70,7 +66,7 @@ wide, L1I hit 4 cycles) and `fe8` (`--front-end-width 8 --l1i-cycles 1`).
 
 Fractions as `tdm.cc` reports them (Level 2/3 scaled into slots).
 
-### VRG suite (`out/pf-off`, base front end)
+### VRG suite (base front end)
 
 | bench | expected | top-down | reading |
 |---|---|---|---|
@@ -102,8 +98,7 @@ Fractions as `tdm.cc` reports them (Level 2/3 scaled into slots).
 | chaseI32-L2 | 23.0 | **0.19** | 0.62 | **0.08** | **0.54** | memory |
 | chaseI32-MEM | 212.6 | 0.02 | 0.96 | 0.87 | 0.09 | memory |
 
-`base` gives the same picture with more front-end bound
-(`report-base.txt`). `chaseD128-MEM` has no region of interest in `base`.
+`base` gives the same picture with more front-end bound. `chaseD128-MEM` has no region of interest in `base`.
 
 ### The register and SQ leak
 
@@ -134,7 +129,7 @@ matches the symptom. Not diagnosed.
 counts front-end bubbles after its loop, and counts none when the loop
 stopped because an instruction had no LQ entry, no SQ entry or no physical
 register, or was a serialize-before. All 12 VRG benches and 48 kernel runs
-were rerun (`out/pf-off/`, `kernels/out/`, `kernels/report-*.txt`). Cycle
+were rerun. Cycle
 counts are identical in every run: only the accounting moved.
 
 Front-end bound → back-end bound takes the difference. Runs that changed
@@ -167,9 +162,7 @@ decode and fetch restart. This restart lag is counted as fetch latency. It
 is a different mechanism from the leak and was left alone.
 
 **Agentic sweeps.** They predate the fix. An upper bound on what the leak
-put in front-end bound (8 slots per `SQFullEvents`, `LQFullEvents` or
-`fullRegistersEvents`; `agentic-bound/leak_bound.py`), median of 27
-tasks: 0.076 of slots on `20261104-1115-base` (front-end bound 0.416;
+put in front-end bound (leak bound), median of 27 tasks: 0.076 of slots on `20261104-1115-base` (front-end bound 0.416;
 registers in 6.1% of cycles, SQ 0.9%), 0.023 on
 `20261106-2004-pl1d-pl1i` (0.513). The exact change needs a rerun.
 
@@ -208,3 +201,12 @@ registers in 6.1% of cycles, SQ 0.9%), 0.023 on
 - Kernels for machine clears (store-to-load aliasing) and for L1I misses
   (large code, no warm-up).
 - Why alu64 slows down with a faster front end.
+
+## Checks and one-offs
+
+- **VRG runs**: built from source with `-O3 -fno-ipa-pure-const` (plus
+  `-fno-if-conversion` on `CC*`), one run each; top-down stats of the region block.
+- **split-kernel runs**: one C file of assembly loops; per kernel, cycles per
+  iteration and the top-down split of the region block, on `base` and `fe8`.
+- **leak bound**: 8 slots per `SQFullEvents`, `LQFullEvents` or
+  `fullRegistersEvents`, median over the 27 tasks of each sweep.

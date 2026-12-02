@@ -1,14 +1,15 @@
 ---
 type: experiment
 status: open
-updated: 2026-11-06
+updated: 2026-12-02
 sources:
   - src/cpu/o3/fetch.cc
   - src/cpu/o3/decode.cc
   - configs/garfield/arm/neoverse_v2.py
   - configs/garfield/arm/sim_opts.py
-  - runs/topdown/long/
-  - runs/front-end-width/
+  - "[[2026-11-03-top-down-validation]]"
+  - runs/front-end-width/launch.sh
+  - runs/sweep/20261105-1143-fe8/
 tags: [front-end, width, top-down, baseline]
 ---
 
@@ -21,7 +22,7 @@ cycle. How much does this cap cost SPEC and agentic, and should the
 baseline be 8 wide?
 
 **Status:** the claim checks out in the code; the switch is built and
-validated; sweeps `runs/sweep/20261105-1143-{fe8,spec-fe6,spec-fe8}`
+validated (width validation); sweeps `runs/sweep/20261105-1143-{fe8,spec-fe6,spec-fe8}`
 running since 2026-11-05 (behind the perfect-* sweeps on the memory gate).
 Interim results from 12 runs per suite (2026-11-06) under Results.
 
@@ -75,8 +76,7 @@ lot, because the 2 structural slots per full cycle go away.
   `decodeWidth` together; the default leaves the config's 6. The banner
   prints a `core` line with both widths. Other widths are already 8;
   `fetchQueueSize` (32) and the 64-byte fetch target are wide enough.
-- **Validation:** `runs/front-end-width/validate.sh`, rubocop-13560, 2M +
-  10M, with no flag, `6` and `8`. No flag and `6` must be identical.
+- **Validation:** the width validation; no flag and `6` must be identical.
 - **Sweeps:** `runs/front-end-width/launch.sh`, smart sweeps sharing the
   gate with the perfect-* sweeps:
   - agentic, width 8: 27 × 1B, same settings as
@@ -87,7 +87,7 @@ lot, because the 2 structural slots per full cycle go away.
 
 ## Results
 
-**Validation** (`runs/front-end-width/validate/`): no flag and
+**Validation** (width validation): no flag and
 `--front-end-width 6` give identical simulated stats (0 differing values);
 at 8, `config.ini` has `fetchWidth=decodeWidth=8` and `fetch.nisnDist`
 reaches 8. On rubocop-13560 the two widths diverge in schedule after about
@@ -96,9 +96,8 @@ reaches 8. On rubocop-13560 the two widths diverge in schedule after about
 different work. Over the first 3M, before the divergence, width 8 takes
 3.0% less time. Smoke test only.
 
-**Sweeps, interim (2026-11-06, 12 finished runs per suite;
-`runs/front-end-width/interim.py`, top-down slot-weighted over blocks;
-deltas are width 8 minus 6, paired per checkpoint, medians):**
+**Sweeps, interim (2026-11-06, interim readout; width 8 minus 6,
+medians):**
 
 | suite | IPC gain | range | FE bound | bandwidth | latency | bad spec. | BE bound | retiring |
 |---|---|---|---|---|---|---|---|---|
@@ -118,7 +117,7 @@ default path is identical to the base sweep's.
 
 ## Why fetch delivers nothing in most cycles (2026-11-06)
 
-`runs/front-end-width/zero_fetch.py` splits the cycles with 0 micro-ops
+The zero-fetch split divides the cycles with 0 micro-ops
 fetched (`fetch.nisnDist::0`) by `fetch.status`: waiting for the L1I
 (`icacheWaitResponse`), squash/trap/ITLB, and the rest, which are cycles
 fetch was running but the fetch queue was full (back-pressure). *Floor*
@@ -165,3 +164,12 @@ baseline and reporting width separately.
   between the two bounds; not planned.
 - The larger front-end loss is fetch idling on L1I hits
   ([[2026-11-03-top-down-validation#Open]]), independent of width.
+
+## Checks and one-offs
+
+- **width validation**: rubocop-13560, 2M warm-up + 10M detailed, with no
+  flag, `--front-end-width 6` and `8`; simulated stats diffed.
+- **interim readout**: the 12 finished runs per suite on 2026-11-06,
+  top-down slot-weighted over blocks, width 8 minus 6 paired per checkpoint.
+- **zero-fetch split**: per run of the `base` (27) and `spec-fe6` (12)
+  sweeps, `fetch.nisnDist::0` cycles split by `fetch.status`; medians.

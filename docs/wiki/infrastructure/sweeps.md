@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-11-17
+updated: 2026-12-02
 sources:
   - "[[legacy-log/agentic/task-tracing-guide]]"
   - "[[legacy-log/research-log/agentic/2026-10-08-task-tracer]]"
@@ -53,8 +53,8 @@ sweeps (`LOCK`), waits until both hold, starts the run, and keeps the lock
 2 GB + 6× the compressed `*.pmem` size for a task never measured.
 
 **The peaks file** is `run_scripts/tasktrace/mem_peaks.tsv`, **tracked in
-git** since 2026-11-03 so every clone and user gets the measurements (it
-was `runs/sweep/mem_peaks.tsv`, gitignored). One row per task: peak MB,
+git** since 2026-11-03 so every clone and user gets the measurements
+(before, a gitignored copy under `runs/sweep/`). One row per task: peak MB,
 date set, and the run that set it. The peak is the largest gem5 `VmHWM`
 over all smart-sweep runs of the task, whatever the configuration or
 window length.
@@ -165,8 +165,8 @@ share) and has a slice switch for every view. SPEC always shows the whole
 window. `summary/sweep_slices.csv` has one row per agentic run
 and category, and `summary/sweep_processes.csv` one row per agentic run and
 process: category, tgid, name, shares, instructions and every metric. The
-pages show categories only. Whole-window values are unchanged by the split: checked
-against the previous summary, all 53 rows are identical.
+pages show categories only. Whole-window values are unchanged by the split
+(split check).
 
 **Scheduling metrics** (2026-10-30), from the switch events:
 - **Switch frequency:** switches per millisecond of simulated time, in kHz.
@@ -355,8 +355,7 @@ with the difference from A (percentage points, or cycles), like the
 top-down shares. Slice categories and edge settings apply.
 
 Summaries written before 2026-11-13 lack these metrics: rerun
-`sweep_summary.py` (with `-o` to leave the old summary alone, as
-`runs/no-prefetch/compare.sh` does).
+`sweep_summary.py` (with `-o` to leave the old summary alone).
 
 **Collapsed below** (open state remembered):
 - *Where the agentic time goes*: violins of each slice category's share of
@@ -403,8 +402,8 @@ that runs only in short bursts can drop out of a checkpoint (json-4237's
 harness at k = 3 and 5).
 
 Summaries written before 2026-10-29 have no categories; rerun
-`sweep_summary.py` first. `runs/sweep/resummarise-slices.sh` does this for
-the limit-study sweeps.
+`sweep_summary.py` first (done for the limit-study sweeps: slice
+re-summary).
 Accepts sweep directories or summary directories. Mismatched window
 settings, missing checkpoints and unequal windows are listed on the page.
 
@@ -434,3 +433,10 @@ comparison: [[comparing-configurations]].
 | `runs/sweep/20261113-1805-{fe8-l1i1-nopf,spec4-fe8-l1i1-nopf}` | every prefetcher off, width 8, 1-cycle L1I (agentic 1B, SPEC 400M); page `20261113-1805-compare-nopf/` | [[2026-11-13-no-prefetch-cache-hierarchy]] |
 | `runs/sweep/20261019-compare-5way/` | five-way comparison | same |
 | `runs/sweep/20261020-skip100M/` | the five re-summarised skipping 100M | same |
+
+## Checks and one-offs
+
+- **split check** (2026-10-29): whole-window values of the first summary with
+  slice categories against the previous summary: all 53 rows identical.
+- **slice re-summary**: a script (not kept) reran `sweep_summary.py` on the
+  limit-study sweeps to add the slice categories.

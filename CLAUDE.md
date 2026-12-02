@@ -63,9 +63,16 @@ Working rules:
   source pages change, ask the user whether to rebuild it.
 - **Commits.** Use the `git-commit` skill: gem5 tag format and the
   pre-commit naming review. The commit message is the per-commit record.
-- **Runs.** Put run and launch scripts, and configs made for a run, in
-  `runs/` (gitignored), so they can be vetted and run by hand. Run outputs
-  go there too. Use `/tmp` only for throwaway build artifacts.
+- **Runs.** `runs/` (gitignored) holds sweeps only: `runs/sweep/<stamp>/`,
+  the per-study dirs with the launch scripts and configs that start them
+  (so they can be vetted and run by hand), and `runs/venv`.
+  Throwaway experiments go in the session scratchpad, not in `runs/`. These
+  are one-off checks, smoke and validation runs, ad-hoc analysis scripts,
+  and figures. The wiki page says what was run and how (method, inputs,
+  the sweep it read), never a scratchpad path. Keep it brief and modular:
+  one bullet per one-off in the page's `## Checks and one-offs` section,
+  cited from the body by a short name (format in `docs/wiki/SCHEMA.md`). Something worth keeping
+  becomes a tracked script in `util/` or `run_scripts/`.
 
 ## Quick reference
 

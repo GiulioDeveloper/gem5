@@ -21,8 +21,24 @@ and the LLM change this file together when a convention stops working.
 
 Code, run scripts and analysis scripts stay in the repo tree; wiki pages
 describe them and point at them by path (`src/cpu/pred/infinite_btb.cc`).
-Run outputs live in `runs/` (gitignored, local to the host): cite them by
-path, knowing they are not versioned.
+Sweep outputs live in `runs/sweep/` (gitignored, local to the host): cite
+them by path, knowing they are not versioned. One-off experiments
+(validation and smoke runs, ad-hoc analysis scripts, figures) run in a
+scratchpad and are not kept. Describe them on the page: what was run, on
+which sweep or checkpoint, how, and what came out. Never link to them by
+path. Since 2026-12-02 the one-off dirs once under `runs/` are deleted;
+older pages that name them describe the method only.
+
+**One-off format: brief and modular.** Keep method detail out of the
+findings so a reader can stop after them.
+- One-offs go in a `## Checks and one-offs` section at the end of the
+  page. Each gets one bullet of at most two lines: **short name**: what
+  was run, on what (sweep, checkpoint, window), and how. Then its result,
+  if the body does not already give it.
+- The body cites a one-off by its short name only, e.g.
+  "(perfect-L2 validation)". No paths, no script names, no options.
+- Leave out runtimes, output file names and script options unless a
+  reader needs them to redo the check.
 
 ## Wiki folders
 
@@ -70,8 +86,9 @@ Special files: `index.md` (catalog), `log.md` (timeline), `publish.md`
 - **Lead with the answer.** The first paragraph says what the page
   concludes or what the thing is; detail and history follow.
 - **Every number has a source**: a wiki experiment page, a legacy or raw
-  file, a `runs/` path or a commit. Say when a number is from one window or
-  one checkpoint.
+  file, a `runs/sweep/` path, a commit, or (for a one-off) the method
+  described on the page. Say when a number is from one window or one
+  checkpoint.
 - **Contradictions are flagged, never silently resolved**:
 
   ```markdown

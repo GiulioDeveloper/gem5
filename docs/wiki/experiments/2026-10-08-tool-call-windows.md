@@ -1,11 +1,10 @@
 ---
 type: experiment
 status: current
-updated: 2026-10-21
+updated: 2026-12-02
 sources:
   - "[[legacy-log/research-log/agentic/2026-10-08-task-tracer]]"
-  - runs/old-tests/tasktrace/20261008-125928-gin-2121-o3window-read/
-  - runs/old-tests/tasktrace/20261009-141720-framework-52684-o3window/
+  - run_scripts/tasktrace/o3-window.sh
 tags: [agentic, tool-calls, context-switch, o3]
 ---
 
@@ -21,15 +20,8 @@ per checkpoint.
 
 - Builds **before the L2 TLB fix** ([[l2-tlb-disconnected]]): iTLB and walk
   figures are inflated, IPC somewhat too.
-- **gin-2121 cpt.0 `read`:** `o3-window.sh gin-2121 2950000000 20000000
-  420000000 1000000` (2.95G atomic settle to just before the call, 20M
-  warm-up, 420M O3 in 1M blocks). Run
-  `runs/old-tests/tasktrace/20261008-125928-gin-2121-o3window-read`.
-- **framework-52684 cpt.0 `bash`** (`ls /testbed && head -20
-  /testbed/composer.json`): atomic to ROUND 3 to find the call, then
-  `o3-window.sh framework-52684 4330000000 20000000 400000000 250000`,
-  rerun 2026-10-09 with the user/kernel split and scheduler cost
-  (`runs/old-tests/tasktrace/20261009-141720-framework-52684-o3window`).
+- Two O3 windows around one tool call each (gin `read` window,
+  framework `bash` window), plus a short framework window in 100K blocks.
 - Block groups aggregated from raw counts ([[aggregating-metrics]]).
 
 ## Results
@@ -67,7 +59,7 @@ per checkpoint.
   (median 2,124) but **4,705 cycles**: the same code, cold.
 - Blocks with a switch: IPC 0.60 vs 1.00, kernel share 30.5% vs 10.4%, but
   the scheduler path is only 2.1% of their instructions.
-- 100K blocks (short framework window): blocks with a process switch IPC
+- 100K blocks (framework 100K window): blocks with a process switch IPC
   0.28, L2 MPKI 48.9, against 0.86 and 7.9 without.
 
 ## Conclusions
@@ -90,3 +82,12 @@ per checkpoint.
   many calls and tasks ([[questions]]).
 - The framework window ends before the call's `completed`; use
   `--tail-insts`.
+
+## Checks and one-offs
+
+- **gin `read` window** (2026-10-08): gin-2121 cpt.0, a `read` call; 2.95G
+  atomic settle to just before it, 20M warm-up, 420M O3 in 1M blocks.
+- **framework `bash` window** (2026-10-09): framework-52684 cpt.0, `ls /testbed
+  && head -20 /testbed/composer.json` (call found by an atomic run to ROUND 3);
+  4.33G settle, 20M warm-up, 400M O3 in 250K blocks.
+- **framework 100K window**: a shorter framework-52684 window in 100K blocks.

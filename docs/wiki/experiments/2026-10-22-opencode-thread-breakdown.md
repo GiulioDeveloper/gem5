@@ -1,11 +1,9 @@
 ---
 type: experiment
 status: current
-updated: 2026-10-22
+updated: 2026-12-02
 sources:
   - runs/sweep/20261014-110051/agentic/
-  - runs/old-tests/analysis/thread_breakdown.py
-  - runs/old-tests/analysis/thread_breakdown-20261014-110051.txt
 tags: [agentic, opencode, jit, context-switch, harness]
 ---
 
@@ -22,9 +20,9 @@ No new simulation. Re-analysed the 27 agentic windows of the
 [[2026-10-14-baseline-sweep]] (400M detailed instructions each, 10.67G in
 total) from their `tasktrace.jsonl`, counting only the detailed window
 (`intervals.csv` range). A slice between two switches belongs to the first
-switch's `next`; per-class IPC = instructions / (slice ticks / 333.3).
-Script: `runs/old-tests/analysis/thread_breakdown.py <sweep>/agentic`. Thread classes
-are OpenCode thread names with trailing digits stripped.
+switch's `next`; per-class IPC = instructions / (slice ticks / 333.3)
+(thread-share script). Thread classes are OpenCode thread names with
+trailing digits stripped.
 
 ## Results
 
@@ -80,3 +78,8 @@ For reference, SPEC IPC is 1.52 (median window).
 - Separate the front-end metrics of OpenCode's main thread from the tools'
   per block (blocks dominated by one class), to see the JIT-code effect.
 - Compare harnesses on work per agent step, not IPC ([[questions]]).
+
+## Checks and one-offs
+
+- **thread-share script**: a Python pass over the 27 `tasktrace.jsonl` of
+  `runs/sweep/20261014-110051/agentic/`, slices attributed as in Setup.

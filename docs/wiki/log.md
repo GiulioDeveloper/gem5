@@ -1251,3 +1251,30 @@ pages under `runs/sweep/20261110-0949-compare*`. Updated
   `verify` identical for 2,236,568 instructions, ticks included; trace
   2.3× larger with ticks.
 - Updated [[pc-trace]], [[index]].
+
+## [2026-12-02] meta | runs/ keeps sweeps only; one-offs go to a scratchpad
+Deleted every one-off experiment under `runs/` (25 dirs plus the build logs
+and the compress-existing script; about 1.6 GB of 45 GB). Kept: `runs/sweep/`,
+the sweep launcher dirs (fe8-*, front-end-width, ittage,
+l1i-latency, mem-iq, no-prefetch, perfect-l1d, perfect-sweep, rubocop-15G,
+spec-400m, ssit) and `runs/venv`. From now on throwaway runs and analysis
+scripts live in the session scratchpad and are not kept. [[SCHEMA]] now says
+pages describe one-offs by method and never link them by path; the 20 pages
+that cited the deleted dirs were rewritten that way, with no number or
+conclusion changed. Log entries above that name those paths are history.
+
+## [2026-12-02] meta | Sweep folders cleaned; one-offs brief and modular
+Removed one-off material from the sweep area (about 230 MB):
+- in `runs/sweep/`: the two single-task format tests of 2026-10-16, the
+  superseded `-v5`/`-prev` comparison snapshots, a partial SPEC comparison,
+  the stale `mem_peaks.tsv` copy and the re-summarise scripts;
+- in the launcher dirs: smoke, validate, stress and partial runs and
+  ad-hoc scripts.
+
+Every sweep, `launch.sh`, `compare.sh`, `merged/` and `stamp` is kept.
+[[SCHEMA]] now sets a format for one-offs: one bullet each in a final
+`## Checks and one-offs` section, cited from the body by a short name. 23
+pages were converted, with no number or finding changed (runtimes and
+script options dropped).
+Also removed `runs/btb-model` (the offline BTB/ITLB model and its one
+validation run) and the per-process averages; both will be redone.

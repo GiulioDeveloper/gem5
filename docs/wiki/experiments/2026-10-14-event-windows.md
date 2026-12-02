@@ -1,10 +1,11 @@
 ---
 type: experiment
 status: current
-updated: 2026-10-21
+updated: 2026-12-02
 sources:
   - "[[legacy-log/research-log/agentic/2026-10-08-task-tracer]]"
-  - runs/old-tests/tasktrace/20261013-1735*
+  - run_scripts/tasktrace/o3-window.sh
+  - run_scripts/tasktrace/spec-window.sh
 tags: [agentic, context-switch, events, o3]
 ---
 
@@ -17,13 +18,12 @@ move in the blocks holding a scheduling event, per kind and cause?
 
 ## Setup
 
-Three O3 windows, 1 atomic settle instruction, 20M warm-up,
-200K-instruction blocks: `714.cpython_r` (200M, `spec-window.sh`),
-`jq-2598` and `redis-12272` (400M, `o3-window.sh`). Outputs
-`runs/old-tests/tasktrace/20261013-1735*`. Event block vs the window value, mean over
-events, a block counted once per event. Switch causes under the rule of the
-time (`same_mm`; redis' `within docker` is 300 and `within opencode` 154
-under the current rule, [[context-switch-classification]]).
+Three O3 windows in 200K-instruction blocks (event windows):
+`714.cpython_r`, `jq-2598` and `redis-12272`. Event block vs the window
+value, mean over events, a block counted once per event. Switch causes
+under the rule of the time (`same_mm`; redis' `within docker` is 300 and
+`within opencode` 154 under the current rule,
+[[context-switch-classification]]).
 
 ## Results
 
@@ -56,3 +56,8 @@ The `run.sh` tree is 12% of jq and 22% of redis.
 ## Open
 
 - Per-cause costs across the whole suite (the sweeps have the traces).
+
+## Checks and one-offs
+
+- **event windows** (2026-10-13): `714.cpython_r` (200M) and `jq-2598`,
+  `redis-12272` (400M); 1 atomic settle instruction, 20M warm-up, 200K blocks.

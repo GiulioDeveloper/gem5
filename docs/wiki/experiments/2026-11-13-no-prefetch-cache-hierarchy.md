@@ -1,10 +1,9 @@
 ---
 type: experiment
 status: open
-updated: 2026-11-16
+updated: 2026-12-02
 sources:
   - runs/no-prefetch/launch.sh
-  - runs/no-prefetch/smoke.sh
   - runs/no-prefetch/compare.sh
   - runs/sweep/20261113-1805-fe8-l1i1-nopf/
   - runs/sweep/20261113-1805-spec4-fe8-l1i1-nopf/
@@ -52,6 +51,7 @@ from, and the access time, split by instruction and data?
   (`runs/no-prefetch/compare.sh`), A = prefetchers on, B = off, with the
   new *Cache hierarchy* section ([[sweeps#Cache hierarchy]] has the
   definitions).
+- The flag was checked before the sweeps (no-prefetch smoke test).
 
 > [!conflict] Top-down shares of A and B are not comparable
 > The reference sweeps predate the rename fix of 2026-11-13
@@ -60,18 +60,6 @@ from, and the access time, split by instruction and data?
 > mix that fix with the prefetchers. Cycles, IPC and the cache counters
 > are not affected by the fix (the microbenchmark reruns had identical
 > cycles, [[2026-11-13-top-down-microbenchmarks]]).
-
-## Smoke test (2026-11-13)
-
-`runs/no-prefetch/smoke.sh`: omnetpp, lbm, gin-2121 and axios-5892, with
-and without prefetchers, 2M warm-up + 5M detailed. A functional check,
-not a result.
-
-- All 8 runs exit 0; no panic or fatal.
-- The no-prefetch `config.ini` has no prefetcher section (the reference
-  has 16), the L1I's `prefetcher` is `Null`, `decoupledFrontEnd=true`,
-  and the stats have no `pfIssued`.
-- L1I and L1D misses rise in every run but lbm's L1I, which has none.
 
 ## Results
 
@@ -210,3 +198,12 @@ None yet.
   size it.
 - Per-prefetcher arms (L1I only, L1D only, L2 only), if the attribution
   matters.
+
+## Checks and one-offs
+
+- **No-prefetch smoke test** (2026-11-13): omnetpp, lbm, gin-2121, axios-5892,
+  with and without prefetchers (width 8, 1-cycle L1I); 2M warm-up + 5M detailed.
+  All 8 exit 0, no panic or fatal; no prefetcher section in `config.ini`
+  (reference: 16), L1I `prefetcher` `Null`, `decoupledFrontEnd=true`, no
+  `pfIssued` in the stats; L1I and L1D misses rise in every run but lbm's
+  L1I, which has none.

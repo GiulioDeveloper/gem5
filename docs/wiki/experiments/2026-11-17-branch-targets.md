@@ -1,13 +1,10 @@
 ---
 type: experiment
 status: open
-updated: 2026-11-17
+updated: 2026-12-02
 sources:
-  - runs/jit-footprint/rubocop-1g/footprint-targets/summary.md
-  - runs/jit-footprint/rubocop-1g/footprint-targets/branches.tsv
-  - runs/jit-footprint/rubocop-1g/footprint-targets/branch_targets.csv
   - runs/rubocop-15G/cache8x/footprint-targets/
-  - runs/branch-targets-check/
+  - "[[2026-11-12-jit-code-versions]]"
   - analysis_scripts/tasktrace/pc_footprint.cc
   - analysis_scripts/tasktrace/pc_footprint.py
 tags: [agentic, rubocop, branches, btb, indirect, pc-trace, footprint]
@@ -41,25 +38,16 @@ indirect predictor and the return stack. Asked by the user on 2026-11-17.
   - *exec-weighted*: weighted by all its executions.
 - **Per thread** (`threads.csv`, the *Branches* section of
   `report.html`): the same per type, counted in each thread's own stream
-  (kernel code included). Check on the 1G window: the threads' taken
-  executions sum to the per-branch totals exactly, for every type, and
-  each thread's taken-branch count equals the pass's existing one. On the
-  15G trace (v1) taken executions also sum exactly, but OpenCode's main
-  thread counts 0.1–0.5% more taken branches per type than the existing
-  column: without encodings a PC the JIT rewrote keeps one key, and the
-  two counts take its type from different first sightings (the process's
-  first as a branch vs the thread's first at all).
+  (kernel code included); checked against the per-branch totals
+  (per-thread sums).
 - **no_return:** every branch type except `ret*` and `eret*`: what the BTB
   and the indirect predictor handle. The return stack handles returns.
 - **Runs:**
-  - 1G rubocop window on the atomic core, v2 trace with encodings:
-    `runs/jit-footprint/rubocop-1g/footprint-targets/` (3.5 min, 1.8 GB);
+  - 1G rubocop window on the atomic core, v2 trace with encodings (the
+    1G run of [[2026-11-12-jit-code-versions]]);
   - the 15G rubocop trace of the cache8x run (v1, no encodings):
-    `runs/rubocop-15G/cache8x/footprint-targets/` (58 min, 14.4 GB, with
-    the per-thread counts). A first pass without them gave byte-identical
-    `groups.tsv`, `instances.tsv`, `branch_targets.csv`, `summary.md`,
-    the same `branches.tsv` rows and the same old `threads.csv` columns;
-    it was replaced.
+    `runs/rubocop-15G/cache8x/footprint-targets/`, with the per-thread
+    counts (per-thread pass check).
 
 ### Exceptions after a branch (fixed in the pass, 2026-11-17)
 
@@ -99,24 +87,14 @@ only the *taken ever* columns changed: 242 fewer conditional branches
 > extra target of that branch. Not measured; it needs that coincidence,
 > so it should be rare.
 
-**Check (before the exception fix):** a brute-force Python count over a
-30M-line prefix (`runs/branch-targets-check/brute.py`), keyed by the
-marker's tgid with the same exception rule as the pass at the time.
-- Identical on 19 of 31 (process, type) rows: branches, executions, taken
-  executions, summed targets and summed targets × taken.
-- The other 12 rows are opencode and git. For the two together,
-  executions and taken executions are identical; only the branch and
-  target counts differ. The pass starts a new address space at each exec
-  and gives the code after the exec to the new name; the brute force does
-  not, and opencode's fork children exec git.
-- The existing outputs (`groups.tsv`, `threads.tsv` and the rest) were
-  byte-identical before the exception fix.
+Before the exception fix the counts were checked against an independent
+count (brute-force check).
 
 ## Results
 
 ### 1G rubocop window (atomic, v2)
 
-From `runs/jit-footprint/rubocop-1g/footprint-targets/summary.md`:
+From the pass on the 1G window:
 
 | code | type | branches taken | mean | taken-weighted | exec-weighted | >1 target | max |
 |---|---|---|---|---|---|---|---|
@@ -154,7 +132,7 @@ taken executions in brackets):
 ### 15G rubocop (cache8x, v1)
 
 From `runs/rubocop-15G/cache8x/footprint-targets/summary.md` (pass with
-the final exception rule, 56 min, 13.4 GB). 15.2G instructions:
+the final exception rule). 15.2G instructions:
 
 | code | type | branches taken | mean | taken-weighted | exec-weighted | >1 target | max |
 |---|---|---|---|---|---|---|---|
@@ -228,3 +206,26 @@ Mean / taken-weighted targets per process:
 - Rerun the footprint of the 15G study with the fixed exception rule:
   its *taken ever* counts include branches "taken" only by an exception
   entry (on the 1G window, 0.2% of conditional branches).
+
+## Checks and one-offs
+
+- **per-thread sums**: on the 1G window the threads' taken executions sum to
+  the per-branch totals exactly, for every type, and each thread's
+  taken-branch count equals the pass's existing one. On the 15G v1 trace taken
+  executions also sum exactly, but OpenCode's main thread counts 0.1–0.5% more
+  taken branches per type than the existing column: without encodings a
+  rewritten PC keeps one key, and the two counts take its type from different
+  first sightings (the process's first as a branch vs the thread's first).
+- **per-thread pass check**: a first 15G pass without the per-thread counts,
+  compared with the kept one: byte-identical `groups.tsv`, `instances.tsv`,
+  `branch_targets.csv`, `summary.md`, same `branches.tsv` rows and old
+  `threads.csv` columns.
+- **brute-force check** (before the exception fix): a Python count over a
+  30M-line prefix of the 1G trace, keyed by the marker's tgid, same exception
+  rule. Identical on 19 of 31 (process, type) rows (branches, executions,
+  taken executions, summed targets, summed targets × taken). The other 12
+  (opencode, git) match on executions and taken executions together; branch
+  and target counts differ because the pass starts a new address space at
+  each exec (opencode's fork children exec git) and the brute force does not.
+  The existing outputs (`groups.tsv`, `threads.tsv` and the rest) were
+  byte-identical before the fix.
