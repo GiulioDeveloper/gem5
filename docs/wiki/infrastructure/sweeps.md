@@ -370,6 +370,36 @@ Summaries written before 2026-11-13 lack these metrics: rerun
 - *Distributions over checkpoints*: violins of every Level 1 metric, SPEC
   beside agentic, a violin per sweep, as values, ratios or differences.
 
+**Per process** (2026-12-02), collapsed under *Per checkpoint*, agentic
+only. Every metric for each process seen in the compared sweeps, from each
+summary's `sweep_processes.csv`. `merge_suites.py` (untracked, in
+`runs/fe8-pl1i/`) now also concatenates them into the merged directory.
+- **A process** is a slice category and a process name (the tgid's
+  dominant name). `git` as OpenCode's snapshots (*Harness git*) and `git`
+  under a tool call (*Tools*) are separate rows. `kworker/*` are folded into
+  one `kworker`, and tgid 0 is `idle`.
+- **An invocation** is one tgid in one checkpoint. Its slices are pooled
+  (stats summed, as for the categories), so recurring runs of one process
+  count once.
+- **Value:** the mean over the invocations with at least 1M instructions
+  (kept instructions at an edge setting), the geometric mean for IPC.
+  Shorter invocations are counted (*avg / inv*) but not averaged, because
+  their events are mostly shared out from other slices' stats blocks.
+- **Across sweeps:** each sweep averages its own invocations, unpaired. A
+  fixed window covers somewhat different work per configuration: git
+  snapshots number 93 in the fe8-l1i1 base, 115 with a perfect L1D. A
+  sweep's change against A is that of its mean, shown as in the aggregate
+  table (relative, percentage points, or a difference for parts that add
+  up).
+- **On the page:** a metric picker, change against A or values, a floor on
+  the process's instructions (0, 1M, 10M or 100M in any shown sweep), a
+  process search, and a sort on any column. The slice category, the
+  replay-infra switch (infra and idle hidden when excluded) and the edge
+  setting apply.
+- `compare_processes.csv` has every metric per process, edge setting and
+  sweep. It adds about 0.2 MB of page data per sweep (the 17-sweep
+  fe8-l1i1 page went from 23.5 to 27.2 MB).
+
 **Replay infra excluded by default** (2026-11-16). The agentic values of
 "All slices" are the summary's `noinfra` values: no replay infra, no idle.
 A switch ("Replay infra: Excluded / Included") brings the whole window

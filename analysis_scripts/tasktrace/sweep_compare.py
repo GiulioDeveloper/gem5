@@ -56,7 +56,17 @@ category's over the checkpoints where it ran in the baseline). When they
 have edge settings (stats blocks dropped at each end of every thread run),
 every view and aggregate is also available at each setting, around
 every switch or around isolated ones only, and
-compare_geomean_edges.csv holds the aggregates at all of them. --pdf also
+compare_geomean_edges.csv holds the aggregates at all of them.
+
+Per process (agentic, when every sweep has a sweep_processes.csv next to
+its sweep.view.json): a process is a slice category and a process name
+(proc_name), an invocation one tgid in one checkpoint, its slices pooled.
+Per sweep and edge setting, a process's value of each metric is the mean
+over its invocations with at least PROC_MIN_INSTS instructions (the
+geometric mean for SPEEDUP metrics); each sweep averages its own
+invocations, unpaired. The page has a collapsed table of one metric per
+process, sortable by any column; compare_processes.csv has every metric.
+--pdf also
 writes violins.pdf/.png (the values) and violins_change.pdf/.png (the
 ratios). The output directory defaults to <B>/compare-<name of A> for two
 sweeps and <A>/compare-multi for more. Labels default to each sweep's extra
@@ -93,6 +103,120 @@ def read_conf(d):
             k, _, v = line.partition(" ")
             conf[k] = v
     return conf
+
+
+def procs_csv(d):
+    """The sweep's sweep_processes.csv (sweep_summary.py), next to its
+    sweep.view.json; None when it has none."""
+    for f in (d / "sweep_processes.csv", d / "summary" / "sweep_processes.csv"):
+        if f.exists():
+            return f
+    return None
+
+
+# Per-process view: a process is its slice category and its name; an
+# invocation is one tgid in one checkpoint, its slices already pooled
+# (sweep_summary.proc_rows). Invocations with fewer instructions than
+# PROC_MIN_INSTS (at the edge setting) are counted but not averaged: their
+# event counts are mostly shared out from the stats blocks of others.
+PROC_MIN_INSTS = ss.MIN_CAT_INSTS
+
+
+def proc_name(tgid, name):
+    """The name a process is grouped under: kernel workers (kworker/0:1H,
+    kworker/u2:0, ...) are one process, and tgid 0 is the idle task."""
+    if tgid == 0:
+        return "idle"
+    return "kworker" if name.startswith("kworker/") else name
+
+
+def num(s):
+    return float(s) if s not in ("", None) else None
+
+
+def proc_values(invs, keys):
+    """One process's value of every metric over its invocations (dicts of
+    metric values with "insts"): the plain mean over the invocations with
+    at least PROC_MIN_INSTS instructions that have a value; SPEEDUP metrics
+    (IPC) the geometric mean of the positive ones."""
+    big = [p for p in invs if p["insts"] >= PROC_MIN_INSTS]
+    out = []
+    for k in keys:
+        if k in SPEEDUP:
+            xs = [p[k] for p in big if (p.get(k) or 0) > 0]
+            out.append(ss.r4(math.exp(sum(map(math.log, xs)) / len(xs)))
+                       if xs else None)
+        else:
+            out.append(ss.r4(mean([p[k] for p in big
+                                   if p.get(k) is not None])))
+    return out
+
+
+def procs_view(dirs, rows, defs):
+    """Per process (category, name) and edge setting, per sweep: the
+    invocations (all, and the averaged ones with at least PROC_MIN_INSTS
+    instructions), the checkpoints it ran in, its instructions and their
+    share of the agentic windows' instructions, and every metric averaged
+    over its invocations (proc_values). Over the agentic checkpoints every
+    sweep has. None unless every sweep has a sweep_processes.csv."""
+    files = [procs_csv(d) for d in dirs]
+    if not all(files):
+        return None
+    names = {r["name"] for r in rows if r["suite"] == "agentic"}
+    total = [sum(r["insts"][i] for r in rows if r["suite"] == "agentic")
+             for i in range(len(dirs))]
+    keys = [m["key"] for m in defs]
+    # (category, name) -> edge key -> per sweep: [invocation dicts]
+    inv = {}
+    for i, f in enumerate(files):
+        with open(f, newline="") as fh:
+            for p in csv.DictReader(fh):
+                if p.get("suite", "agentic") != "agentic" \
+                        or p["name"] not in names:
+                    continue
+                tgid = int(p["tgid"])
+                key = (p["category"], proc_name(tgid, p["process"]))
+                e = p.get("edge_blocks") or "0"
+                v = {k: num(p.get(k)) for k in keys}
+                v.update(insts=float(p["insts"]), ckpt=p["name"])
+                inv.setdefault(key, {}).setdefault(
+                    e, [[] for _ in dirs])[i].append(v)
+    out = []
+    for (cat, name), by_edge in sorted(inv.items()):
+        ent = {"cat": cat, "name": name, "e": {}}
+        for e, per in by_edge.items():
+            ins = [sum(p["insts"] for p in ps) for ps in per]
+            ent["e"][e] = {
+                "inv": [len(ps) for ps in per],
+                "n": [sum(p["insts"] >= PROC_MIN_INSTS for p in ps)
+                      for ps in per],
+                "ck": [len({p["ckpt"] for p in ps}) for ps in per],
+                "insts": [int(x) for x in ins],
+                "share": [ss.r4(x / t) if t else None
+                          for x, t in zip(ins, total)],
+                # v[metric index][sweep], in the order of defs
+                "v": [list(x) for x in zip(*(proc_values(ps, keys)
+                                             for ps in per))]}
+        out.append(ent)
+    return {"min_insts": PROC_MIN_INSTS, "speedup": sorted(SPEEDUP),
+            "rows": out}
+
+
+def write_procs(procs, defs, labels, out):
+    """compare_processes.csv: one row per process, edge setting and
+    sweep: invocations, checkpoints, instructions and every metric."""
+    with open(out / "compare_processes.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["edge_blocks", "category", "process", "sweep",
+                    "invocations", "averaged", "checkpoints", "insts",
+                    "insts_share"] + [m["key"] for m in defs])
+        for p in procs["rows"]:
+            for e, x in p["e"].items():
+                for i, lab in enumerate(labels):
+                    w.writerow([e, p["cat"], p["name"], lab, x["inv"][i],
+                                x["n"][i], x["ck"][i], x["insts"][i],
+                                x["share"][i]]
+                               + [v[i] for v in x["v"]])
 
 
 def load(d):
@@ -331,7 +455,13 @@ def compare(dirs, labels, out, pdf, with_infra=False):
                               [r for r in sliced if "cat" in get(r)], defs,
                               len(labels), get)}
         write_edges(gm, gm_cat, gm_edge, defs, labels, out)
-    model = {"version": 6,
+    procs = procs_view(dirs, rows, defs) if agentic else None
+    if procs:
+        write_procs(procs, defs, labels, out)
+    elif agentic:
+        notes.append("no per-process view: some sweep has no "
+                     "sweep_processes.csv")
+    model = {"version": 7,
              "name": " · ".join(str(d) for d in dirs),
              "sweeps": [{"dir": str(d), "label": lab}
                         for d, lab in zip(dirs, labels)],
@@ -341,7 +471,7 @@ def compare(dirs, labels, out, pdf, with_infra=False):
              "edges": list(ss.EDGES) if gm_edge else [],
              "with_infra": with_infra,
              "geomean_edge": gm_edge, "topdown": ss.topdown_tree(defs),
-             "cache": ss.cache_view(defs)}
+             "cache": ss.cache_view(defs), "procs": procs}
     write_page(model, out)
     if pdf:
         write_pdfs(flat_rows, defs, labels, out)

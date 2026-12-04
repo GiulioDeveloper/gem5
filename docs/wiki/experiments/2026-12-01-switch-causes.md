@@ -96,6 +96,32 @@ classification above):
   (229), or a preemption while it exits, after it woke its parent (101).
 - Every involuntary switch had a setter.
 
+## Threads on each side (2026-12-02)
+
+Every in-window switch without the infra (14,630), counted once for its
+outgoing thread (`prev`) and once for its incoming one (`next`), by group
+as in the sweep summaries plus the idle task (thread-side count). Slide 5
+of [[2026-12-01-kernel-mode-context-switches]].
+
+| group | switched out | switched in |
+|---|---|---|
+| OpenCode | 8,455 (58%) | 8,424 |
+| kernel threads | 3,208 (22%) | 3,345 |
+| tools | 1,402 | 1,372 |
+| git snapshots | 902 | 884 |
+| other user | 391 | 332 |
+| idle | 272 | 273 |
+
+- OpenCode's JITWorker threads (3,418 out) and main thread (3,256) lead;
+  Bun Pool 0 and 1 have about 840 each. 7,084 switches (48%) go from one
+  OpenCode thread to another; OpenCode and kernel threads trade the CPU
+  1,776 times. rcu_preempt is the busiest kernel thread (1,742 out, 1,860
+  in), then ksoftirqd/0 (854).
+- On one CPU a thread alternates in and out, so per thread the two counts
+  differ only where the other side is the infra (left out) or the thread
+  was renamed at exec: a git snapshot's fork child comes in under
+  OpenCode's name and leaves as git (33 out, 152 in under the old name).
+
 ## Caveats
 
 - One 1B window per task; counts depend on where the window falls in the
@@ -119,3 +145,5 @@ and cycle cost of each switch kind and cause (commit ticks of the v3 trace).
   `pc_trace.zst`, all 27 in parallel; one record per switch marker.
 - **event join**: a Python script (not kept) paired the n-th record with the
   n-th `tasktrace.jsonl` switch event; same count and pids on all 27 (asserted).
+- **thread-side count**: a Python script (not kept) over each run's
+  `tasktrace.jsonl` switch events in the stats-block window, grouped by `process_views.entity`.

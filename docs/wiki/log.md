@@ -1315,6 +1315,31 @@ script options dropped).
 Also removed `runs/btb-model` (the offline BTB/ITLB model and its one
 validation run) and the per-process averages; both will be redone.
 
+## [2026-12-02] tool | Per-process section in the sweep comparison
+`sweep_compare.py` (page data version 7) and `compare_view.html`: a
+collapsed *Per process* section. Each process, keyed by slice category and
+name, gets every metric averaged over its invocations (tgids) with at least
+1M instructions, the geometric mean for IPC. Each tgid's slices are pooled,
+and each sweep is compared against A by its mean, unpaired. The table shows
+one picked metric and sorts on any column. New `compare_processes.csv`.
+`runs/fe8-pl1i/merge_suites.py` now carries `sweep_processes.csv`.
+Rebuilt `runs/sweep/20261118-1717-compare-all/` (`runs/fe8-l1i1-all/compare.sh`,
+17 configurations): other outputs unchanged, page 27.2 MB. See
+[[sweeps]] (*Per process*).
+
+## [2026-12-02] experiment | Threads on each side of a context switch
+Counted the outgoing and incoming thread of every in-window switch (infra
+excluded, 14,630) by group and thread; slide 5 added to the kernel-mode
+deck. OpenCode's threads leave the CPU in 58% of switches, 48% go
+OpenCode → OpenCode. See [[2026-12-01-switch-causes]].
+
+## [2026-12-02] experiment | What the kernel threads do
+Profiled kernel-thread instructions in the 27 traced windows: ksoftirqd
+(55% of kthread cycles) runs RCU callbacks that free VMA, maple-tree,
+dentry, inode and task memory; rcu_preempt (23%) runs grace periods;
+kworkers mostly `delayed_vfree_work`; jbd2 journal commits. See
+[[2026-12-01-kernel-mode-breakdown]].
+
 ## [2026-12-03] experiment | Design: front-end state retention across switches
 New draft [[2026-12-03-switch-state-retention]]: whether saving and
 restoring a thread's L1I, BTB, predictor, RAS and iTLB state across context

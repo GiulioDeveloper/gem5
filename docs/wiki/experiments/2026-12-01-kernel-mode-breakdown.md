@@ -134,6 +134,43 @@ the exit profiler's 120
 git `exit_group` exits differ in the count but the total cycles agree
 (75.8M); not reconciled.
 
+## What the kernel threads do (2026-12-02)
+
+Every instruction run while a kernel thread is current (pid 0 left out),
+in the 27 windows, by thread name, function, and the indirect call a
+dispatcher made: work item, softirq action, RCU callback (kernel-thread
+profiler). Kernel threads run 56.0M instructions and 129.6M cycles in all
+(IPC 0.43), in 3,944 runs; this count includes their switch path.
+
+| thread | share of kthread cycles | runs | cycles per run | IPC | what it does |
+|---|---|---|---|---|---|
+| ksoftirqd/0 | 55% | 944 | 75K | 0.48 | RCU callbacks (`rcu_core_si`, 90% of its cycles): deferred frees |
+| rcu_preempt | 23% | 2,341 | 12.8K | 0.29 | RCU grace periods (`rcu_gp_init`, `rcu_gp_fqs_loop`, `rcu_gp_cleanup`) |
+| kworkers | 11% | 502 | 29K | 0.42 | work items, mostly `delayed_vfree_work` (32%) |
+| jbd2/vda2-8 | 7% | 132 | 68K | 0.51 | ext4 journal commits (`__crc32c_le` 11%) |
+| khugepaged | 4% | 3 | 1.7M | 0.56 | huge-page collapse (`__pi_copy_page` 63%) |
+
+- **ksoftirqd frees memory that RCU deferred**, mostly from address-space
+  and process teardown and from file deletion. RCU callbacks invoked:
+  `mt_free_rcu` 28,399 (maple-tree nodes of the VMA tree),
+  `vm_area_free_rcu_cb` 10,389 (VMAs), `__d_free` 3,213 and `i_callback`
+  2,347 (dentries, inodes), `delayed_put_task_struct` 827,
+  `delayed_put_pid` 726, `epi_rcu_free` 685, `tlb_remove_table_rcu` 598
+  (page tables), `thread_stack_free_rcu` 539. Its top functions are
+  slab frees (`rcu_cblist_dequeue` 17%, `slab_update_freelist` 8%,
+  `__memcg_slab_free_hook` 8%). This is the deferred part of the exit
+  cost above.
+- **rcu_preempt drives grace periods**: about 3,700 instructions per run
+  at IPC 0.29, of which the scheduler (`__schedule`, `__switch_to`,
+  `pick_next_task_fair`) is about 15%. It runs most often of all kernel
+  threads but costs little.
+- **kworkers**: `delayed_vfree_work` 325 runs (`vfree` of thread stacks
+  and other vmalloc memory, `find_unlink_vmap_area`,
+  `free_vmap_area_noflush` 10% each), `blk_mq_requeue_work` 198,
+  `ext4_end_io_rsv_work` 56, then vmstat, writeback and memcg-stats work.
+- The work is not traced back to the process that caused it, so part of
+  it may be the replay infra's (its exits and files).
+
 ## Caveats
 
 - Cycles are commit-to-commit gaps: a stall is charged to the instruction
@@ -150,3 +187,5 @@ git `exit_group` exits differ in the count but the total cycles agree
   `pidsys` pids to the sweep summaries' groups and summed per group and call.
 - **exit profiler**: a second C++ reader (not kept) over the same PC traces;
   per exit, cycles by `do_exit` callee and function; a JSON summary per task.
+- **kernel-thread profiler**: a C++ reader (not kept) over the same PC
+  traces; per kernel thread, cycles by function and by dispatched indirect call.

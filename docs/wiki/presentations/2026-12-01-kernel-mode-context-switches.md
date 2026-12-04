@@ -26,6 +26,7 @@ come.
 | 2 | Context Switches per Task | stacked bars per task (sorted by total), hue = kind (thread, returning, spawn, exec, end, kernel thread), shade = cause (voluntary, yield, exit, time slice, wake: task, wake: IRQ); the legend is a kind × cause matrix of suite totals (14,630 switches, infra excluded) |
 | 3 | Kernel Mode per Task | stacked bars of the kernel's share of cycles per task (sorted), by system call, page fault, interrupt, switch path, kernel thread; table of suite totals (% instructions, % cycles, IPC, cycles per entry); infra and idle excluded; kernel 14.5% of instructions, 17.6% of cycles |
 | 4 | System Calls by Caller | stacked bars of the system-call share of cycles per task by caller group (OpenCode, its git snapshots, tool processes, other); group shares and top caller × call table: git snapshots 46.8%, tools 38.1%, OpenCode 13.8% |
+| 5 | Who Is Switched Out and Who Is Switched In | mirrored bars per thread (18 rows): times switched out (left) and in (right), coloured by group; group-to-group matrix (outgoing row, incoming column); 14,630 switches, infra excluded |
 
 ## Observations on the slides
 
@@ -39,6 +40,11 @@ come.
 - Slide 4: OpenCode's own git snapshots make almost half of system-call
   time (newfstatat, getdents64, openat; babel and fastlane); javac and
   chrome futex calls are the tool share (lombok, gson, preact).
+
+- Slide 5: OpenCode's threads are the outgoing side of 58% of switches
+  (JITWorker 3,418, main thread 3,256); 7,084 (48%) go from one OpenCode
+  thread to another. rcu_preempt is the busiest kernel thread (1,742
+  out). Per thread, in and out counts are nearly equal by construction.
 
 ## Notes
 
