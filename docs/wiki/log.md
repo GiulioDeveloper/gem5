@@ -1314,3 +1314,74 @@ pages were converted, with no number or finding changed (runtimes and
 script options dropped).
 Also removed `runs/btb-model` (the offline BTB/ITLB model and its one
 validation run) and the per-process averages; both will be redone.
+
+## [2026-12-03] experiment | Design: front-end state retention across switches
+New draft [[2026-12-03-switch-state-retention]]: whether saving and
+restoring a thread's L1I, BTB, predictor, RAS and iTLB state across context
+switches would recover performance. Three phases with gates (offline model
+of baseline / flush / oracle restore on the traced fe8-l1i1 sweep, oracle
+save/restore in gem5, realistic mechanisms). First look from existing
+outputs: slice and absence lengths per group; per-thread private vs shared
+LRU misses, which turn out not to bound a restore. Noted that gem5's
+`SimpleBTB` has no ASID tag. Added to [[questions]] and [[index]].
+Added the median / mean / instruction-weighted slice lengths: the ~1–2M
+"time between switches" of the sweep comparison is a mean; medians are
+4K–69K, but most instructions run in slices of 3–14M.
+
+## [2026-12-03] experiment | Code and branch footprint around switches (rubocop)
+New `analysis_scripts/tasktrace/switch_footprint.{py,cc}`: per thread
+slice, the instructions, lines and branches by type (user and kernel) it
+touches after switch-in, split by whether the thread used them in its
+previous slice, only earlier, or never; the last-N footprint before
+switch-out; commit-tick cycles of the first 2^b instructions. Checked
+against a brute-force recount. On rubocop-13560: a returning OpenCode
+thread's code is 90–97% already run, but mostly in older slices (25–53%
+in the previous one), and what returns from the previous slice was mostly
+used long before its switch-out. See [[2026-12-03-switch-state-retention]];
+catalog entry in [[run-and-analysis-scripts]].
+
+## [2026-12-03] tool | Interactive page for the switch footprint
+New `analysis_scripts/tasktrace/switch_footprint_report.py`, also run at the
+end of `switch_footprint.py`: a self-contained `report.html` with the
+footprint after switch-in, the reuse distance before switch-out, branches
+by type and the CPI after switch-in, per group, with tables. Built for
+rubocop-13560. See [[run-and-analysis-scripts]].
+
+## [2026-12-03] experiment | Footprint by how many slices ago
+`switch_footprint` now classes every reused item by how many of the
+thread's own slices ago it was last used (1, 2, 3-4, ..., 65+); checked
+against the brute-force recount (1,584 cells, 0 differences); the page's
+stacked bars and `summary.md` show the ages. Rubocop OpenCode user code in
+the first 16K instructions: 32% from the previous slice, 59% within the
+last 2, 81% within the last 8, 5% never. See
+[[2026-12-03-switch-state-retention]].
+
+## [2026-12-03] tool | Branch rows per type in the switch footprint page
+`switch_footprint_report.py`: the branch section now has one row per
+branch type, user and kernel side by side, each the same stacked view over
+the first N instructions as for instructions (by slices ago), all or taken
+branches. See [[run-and-analysis-scripts]].
+
+## [2026-12-03] tool | Branch type selector and slice depths in the switch footprint page
+`switch_footprint_report.py`: the branch section is one view with a type
+selector (user and kernel side by side); under every N of each chart, how
+many returning slices are at least N long (previous slices for the reuse
+chart), also in the tables and tooltips. See [[run-and-analysis-scripts]].
+
+## [2026-12-03] tool | Average over all slices or the slices still running
+`switch_footprint_report.py`: an *Average over* switch for the footprint
+charts: all returning slices (a slice that ended before N counts with its
+whole footprint) or only the slices still running at N, whose count is the
+number under each N. Rubocop, user instructions in the first 32K: 2.7K
+per slice over all 706 slices, 5.1K over the 330 still running. See
+[[run-and-analysis-scripts]].
+
+## [2026-12-03] experiment | Switch footprint across the 27 agentic tasks
+Ran `switch_footprint.py` on every run of the traced fe8-l1i1 sweep
+(43,971 slices) and built one page over all of them with
+`switch_footprint_report.py --suite`
+(`runs/sweep/20261127-1529-fe8-l1i1-trace/summary/switch_footprint.html`;
+task selector, all tasks pooled). OpenCode, first 16K instructions after
+switch-in: 36% of user code from the previous slice, 83% from the last 8,
+4% new; tools 83% from the previous slice. See
+[[2026-12-03-switch-state-retention]].

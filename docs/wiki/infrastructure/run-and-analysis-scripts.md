@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-11-02
+updated: 2026-12-03
 sources:
   - run_scripts/README.md
   - analysis_scripts/README.md
@@ -62,6 +62,8 @@ They import each other from that folder, so keep them together.
 | `pc_trace.py reduce/verify` | [[pc-trace]] |
 | `pc_footprint.py <run>` | instruction footprint, LRU hit rates, repeat distance and branches per process, PID and thread from a PC trace, plus the per-thread `report.html` ([[pc-trace#Footprint, hit rates and branches]]) |
 | `pc_footprint_report.py <run>/footprint` | rebuilds the per-thread `report.html` from an existing output |
+| `switch_footprint.py <run>` | per thread slice: distinct instructions, lines, branches and taken branches by type (user and kernel apart) as they accumulate after switch-in, split by whether the thread used them in its previous slice, only earlier, or never; the footprint of the last N instructions before switch-out; cycles to commit the first 2^b instructions (C++ pass `switch_footprint.cc`; output `<run>/switch_footprint/`, including the interactive `report.html`; [[2026-12-03-switch-state-retention]]) |
+| `switch_footprint_report.py <run>/switch_footprint`, or `--suite <run>... -o page.html` | rebuilds that `report.html`, or one page over several runs with a task selector (all tasks pooled, or one task): per group, cumulative footprint after switch-in (prev / older / new, user and kernel, instructions or lines, counts or shares), where in the previous slice the reused code was, branches and taken branches of a chosen type (user and kernel side by side, by slices ago), under every N the number of slices at least N long; means over all slices (a slice that ended before N counts whole) or over only the slices still running at N, CPI over the first N instructions with quartiles; a table under every chart; light and dark |
 | `stats_table.py <run>/stats.txt` | [[stats-blocks]] |
 | `split_stall.sh <run>`, `check_pc_slices.sh <run>` | [[long-runs]] |
 | `compare_runs.sh OUT RUN RUN ...`, `process_views.py RUN ... -o OUT.csv` | [[long-runs]] |

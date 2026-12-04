@@ -1,7 +1,7 @@
 ---
 type: overview
 status: current
-updated: 2026-11-13
+updated: 2026-12-03
 sources:
   - "[[2026-10-16-btb-tlb-limit-study]]"
   - "[[legacy-log/research-log/agentic/2026-10-08-task-tracer]]"
@@ -55,6 +55,12 @@ here when answered, with a link.
   back-end stall of rename to the oldest entry of the resource that stalled
   it. Kernels still to write: divide chain plus independent DRAM chase,
   machine clears, L1I misses ([[2026-11-13-top-down-microbenchmarks]]).
+
+- **Would saving and restoring front-end state across context switches
+  pay?** L1I lines, BTB, direction predictor, RAS and iTLB, per thread or
+  per process; offline model on the PC traces first, then an oracle in
+  gem5 ([[2026-12-03-switch-state-retention]]). Also: does the Neoverse V2
+  tag its predictors by ASID or flush them on a process switch?
 
 ## Workload and measurement
 
