@@ -1529,9 +1529,24 @@ below the private L2s; off by default, so earlier runs are unchanged. On
 gfdev it is not scaled by `--cache-scale` and is rejected with
 `--perfect-l2`. See [[neoverse-v2]].
 
+## [2026-12-07] experiment | Plan: L2 prefetcher study
+New branch `prefetchers-study`, with the uncommitted Pythia and prefetch
+effectiveness work on it. The study compares SPP + PPF, Bingo, MLOP,
+Pythia (the user's PR), Triage, Triangel and Prism at the L2, each
+replacing BOP, against no L2 prefetcher and BOP, over the 27 agentic
+tasks at 400M. Launcher `runs/sweep/l2-prefetchers/launch.sh` (none and
+bop for now). See [[2026-12-07-l2-prefetcher-study]].
+
 ## [2026-12-07] build | Pythia replaced by the rahulbera/gem5#2 version
 `PythiaPrefetcher` is now the code of rahulbera/gem5#2 (commit
 `9195045ba5`): it ignores reads for ownership and page-table walks, sees
 upper-level prefetches with a PC of 0, and has no reward fix. The earlier
 port and its `pythia-dpc4` option are gone. [[2026-11-11-l2-pythia]] ran the
 earlier port, now flagged on the page. See [[pythia-prefetcher]].
+
+## [2026-12-07] experiment | Pythia check on rubocop, L1D prefetchers off
+Started `pythia-nol1dpf` on rubocop-13560 (100M + 400M,
+`ONLY=rubocop-13560`), the setup of the BOP run with the L1D prefetchers
+off, to read Pythia's L2 prefetch stack over time on the window page. A
+first run with the L1D prefetchers on was stopped after 10 minutes and
+deleted. See [[2026-12-07-l2-prefetcher-study]].

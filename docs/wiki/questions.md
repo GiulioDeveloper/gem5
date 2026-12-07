@@ -48,6 +48,11 @@ here when answered, with a link.
 - **What realistic structures get close to the ceilings?** Larger or
   ASID-tagged BTBs, a modelled L2 TLB latency, better instruction
   prefetching for JIT and short-lived code.
+- **Which L2 data prefetcher serves the agentic windows best?** SPP + PPF,
+  Bingo, MLOP, Pythia, Triage, Triangel and Prism against none and BOP;
+  to implement one at a time. Open: where Triage and Triangel keep their
+  metadata without a shared LLC by default, and Prism's
+  reference ([[2026-12-07-l2-prefetcher-study]]).
 - **How should back-end bound be split into memory and core?** The paper's
   "few issued" test counts work overlapped with a miss as core, and the
   code scales the split into slots, which the paper does not

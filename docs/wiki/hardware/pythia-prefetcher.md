@@ -17,7 +17,8 @@ A gem5 port of Pythia (Bera et al., MICRO 2021), the reinforcement-learning
 data prefetcher, written from the authors' DPC4 ChampSim module
 (`CMU-SAFARI/ChampSim`, `prefetcher/pythia`, local copy in
 `/home/ademiri/ChampSim`). It is a `QueuedPrefetcher`; its defaults are the
-DPC4 configuration. Selected with `--l2-prefetchers` ([[neoverse-v2]]).
+DPC4 configuration. Selected with `--l2-prefetchers` ([[neoverse-v2]]);
+used in [[2026-12-07-l2-prefetcher-study]].
 
 Since 2026-12-07 the code is the version of rahulbera/gem5#2 (commit
 `9195045ba5`), which follows the ChampSim module more closely. The
