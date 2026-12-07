@@ -23,7 +23,7 @@ Human-facing outputs: [[publish]].
 
 ## Hardware
 
-- [[neoverse-v2]]: the O3 core, cache and TLB configuration, `sim_opts` switches (`--disable-prefetch` among them)
+- [[neoverse-v2]]: the O3 core, cache and TLB configuration, `sim_opts` switches (`--disable-prefetch` and the optional shared L3, `--enable-l3`, among them)
 - [[decoupled-front-end]]: BAC/FTQ, BTB-based branch detection, FDP and its iTLB lookups
 - [[btb]]: the baseline BTB, gem5 BTB facts, how to measure BTB misses
 - [[tlb-hierarchy]]: L1/L2 TLBs, zero-latency L2 hits, walk metrics
