@@ -1,7 +1,7 @@
 ---
 type: meta
 status: current
-updated: 2026-11-16
+updated: 2026-12-07
 ---
 
 # Index
@@ -30,6 +30,7 @@ Human-facing outputs: [[publish]].
 - [[infinite-btb-model]]: `InfiniteBTB` design, stats, validation
 - [[infinite-l2-tlb]]: the 1M-entry L2 TLB, why stock `ArmTLB`, validation
 - [[top-down-accounting]]: the O3 top-down slot breakdown (`core.topDown.*`): names (paper, stat, viewer key), definitions, conventions, known problems, fixes vs upstream PR #2392
+- [[pythia-prefetcher]]: `PythiaPrefetcher`, the reinforcement-learning data prefetcher from the DPC4 ChampSim module, the rahulbera/gem5#2 version; what differs from the module; the earlier port; stats
 
 ## Infrastructure
 
@@ -71,6 +72,7 @@ Human-facing outputs: [[publish]].
 - [[2026-11-12-spec-400m-sweeps]]: SPEC counterparts of the 16 agentic limit-study and front-end configurations at 400M (stamp 20261112-1720, 6 of 16 done): perfect L1D SPEC +47% vs agentic +43%; perfect L2 +37% vs +48%; perfect L1I and TLB still agentic-only; memory-bound underestimates both
 - [[2026-11-13-no-prefetch-cache-hierarchy]]: every cache prefetcher off (`--disable-prefetch`, decoupled front end kept) at width 8 with a 1-cycle L1I, agentic 1B + SPEC 400M (stamp 20261113-1805): IPC −22% SPEC, −18% agentic; where instruction and data accesses are served from and AMAT by level (in flight is the largest data part); L1D blocked up to 82% of cycles (ocio); first reading only
 - [[2026-11-05-front-end-width]]: gem5's 6-wide fetch/decode caps micro-ops into 8-wide rename; `--front-end-width 8` vs 6, agentic 1B + SPEC 200M sweeps launching
+- [[2026-11-11-l2-pythia]]: *(earlier Pythia port)* Pythia next to BOP at the L2 (`--l2-prefetchers bop,pythia`); geomean IPC +2.0% (400M) and +2.2% (800M), L2 demand misses -7.4%, most Pythia prefetches redundant; reward fix (`skip_present`, `own_fills_only`) raises Pythia's accuracy 9% -> 35% but gives only +1.3% (400M), suspected late prefetches
 
 ## Findings
 

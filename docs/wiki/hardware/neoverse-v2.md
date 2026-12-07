@@ -78,6 +78,7 @@ sets × 2 ways. TLBs: [[tlb-hierarchy]] (48-entry L1 iTLB and dTLB, 2,048-entry
 |---|---|
 | `--disable-fdp` | decoupled front end and the FDP prefetcher off (the tagged L1I prefetcher stays) |
 | `--disable-l1d-prefetch`, `--disable-l2-prefetch` | detach those prefetchers |
+| `--l1d-prefetchers LIST`, `--l2-prefetchers LIST` | replace the L1D stack (default `stride,sms`; also `isb`, `stems`, `indirect`, `spp`) or the L2 stack (default `bop`; also `pythia`, the [[pythia-prefetcher]]) by the listed prefetchers under a `MultiPrefetcher`; `--l1d-prefetch-va` trains the L1D ones on virtual addresses with the MMU |
 | `--disable-l1i-prefetch` | detach the L1I next-line tagged prefetcher (2026-11-13; before, it had no switch) |
 | `--disable-prefetch` | every cache prefetcher off: FDP's L1I prefetcher, the L1I tagged prefetcher, L1D Stride+SMS and L2 BOP; the decoupled front end stays on, unlike `--disable-fdp` (2026-11-13). With FDP and the tagged prefetcher both off the L1I's `prefetcher` is `Null`. See [[2026-11-13-no-prefetch-cache-hierarchy]] |
 | `--infinite-btb` | [[infinite-btb-model]] instead of the 12K BTB |

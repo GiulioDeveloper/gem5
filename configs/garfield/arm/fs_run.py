@@ -225,13 +225,7 @@ binary, workload_args, stdin = load_invocation(args.benchmark, args.inv)
 workdir = f"/home/gem5/{args.benchmark}/{args.inv}"
 
 _cmd = (
-    "./"
-    + binary
-    + (
-        " " + " ".join(shlex.quote(a) for a in workload_args)
-        if workload_args
-        else ""
-    )
+    "./" + binary + (" " + shlex.join(workload_args) if workload_args else "")
 )
 if stdin:
     _cmd += " < " + shlex.quote(stdin)
@@ -287,6 +281,12 @@ class RestoreNeoverseV2CacheHierarchy(
 
     def incorporate_cache(self, board):
         super().incorporate_cache(board)
+        # L1D prefetchers given the MMU (--l1d-prefetch-va) translate via
+        # the detailed core's, like FDP below.
+        if self._enable_l1d_prefetch and self._l1d_prefetch_va:
+            for l1d in self.l1dcaches:
+                for pf in l1d.prefetcher.prefetchers:
+                    pf._mmus = [self._detailed_cpu.mmu]
         if not self._enable_fdp:
             return
         for l1i in self.l1icaches:

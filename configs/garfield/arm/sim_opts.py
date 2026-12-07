@@ -53,6 +53,10 @@ checkpoint, the region lengths) stay in the driver that owns them.
 
 import argparse
 
+from garfield.arm.cache_hierarchy import (
+    L1D_PREFETCHERS,
+    L2_PREFETCHERS,
+)
 from garfield.arm.neoverse_v2 import (
     L1D,
     L1I,
@@ -87,6 +91,21 @@ MEM_FACTORIES = {
     "DDR5_6400": DIMM_DDR5_6400,
     "DDR5_8400": DIMM_DDR5_8400,
 }
+
+
+def _prefetcher_list(known):
+    """An argparse type: a comma-separated list of distinct names of known."""
+
+    def parse(value):
+        names = value.split(",")
+        bad = [n for n in names if n not in known]
+        if bad or len(set(names)) != len(names):
+            raise argparse.ArgumentTypeError(
+                f"{value!r}: want distinct names from " + ", ".join(known)
+            )
+        return names
+
+    return parse
 
 
 def add_common_args(
@@ -257,9 +276,36 @@ def add_common_args(
         help="Disable the L1D Stride+SMS prefetcher stack.",
     )
     prefetch.add_argument(
+        "--l1d-prefetchers",
+        default="stride,sms",
+        type=_prefetcher_list(L1D_PREFETCHERS),
+        help="Comma-separated L1D prefetchers, stacked in this order: "
+        + ", ".join(L1D_PREFETCHERS)
+        + ". Default: stride,sms (the NeoverseV2 config). Each one other "
+        "than stride keeps gem5's defaults.",
+    )
+    prefetch.add_argument(
+        "--l1d-prefetch-va",
+        action="store_true",
+        help="Train the L1D prefetchers on virtual addresses and give them "
+        "the core's MMU, so they can prefetch across a page (by default "
+        "gem5 drops every page-crossing candidate of a prefetcher without "
+        "an MMU, which leaves temporal prefetchers such as ISB and STeMS "
+        "almost nothing to issue).",
+    )
+    prefetch.add_argument(
         "--disable-l2-prefetch",
         action="store_true",
         help="Disable the L2 BOP prefetcher.",
+    )
+    prefetch.add_argument(
+        "--l2-prefetchers",
+        default="bop",
+        type=_prefetcher_list(L2_PREFETCHERS),
+        help="Comma-separated L2 prefetchers, stacked in this order: "
+        + ", ".join(L2_PREFETCHERS)
+        + ". Default: bop (the NeoverseV2 config). Each keeps its "
+        "SimObject defaults.",
     )
     prefetch.add_argument(
         "--disable-l1i-prefetch",
@@ -519,6 +565,9 @@ def cache_kwargs(args):
         "enable_l2_prefetch": not (
             args.disable_l2_prefetch or args.disable_prefetch
         ),
+        "l1d_prefetchers": args.l1d_prefetchers,
+        "l1d_prefetch_va": args.l1d_prefetch_va,
+        "l2_prefetchers": args.l2_prefetchers,
         "cache_scale": args.cache_scale,
         "perfect_l2": args.perfect_l2,
         "l1i_latency": args.l1i_cycles,
@@ -683,7 +732,7 @@ def describe(args):
     else:
         l2 = f"L2 {2 * args.cache_scale}MiB"
         l2pf_off = args.disable_l2_prefetch or args.disable_prefetch
-        l2pf = "off" if l2pf_off else "on"
+        l2pf = "off" if l2pf_off else "+".join(args.l2_prefetchers)
         dram = f"{args.mem_type} @ {args.mem_size}"
     size = f"{64 * args.cache_scale}KiB"
     if args.perfect_l1i:
@@ -713,7 +762,8 @@ def describe(args):
         f"  caches   : {l1}, {l2}, {_l3_banner(args)} | "
         f"FDP={'off' if fdp_off else 'on'}, "
         f"L1Ipf={'off' if l1ipf_off else 'on'}, "
-        f"L1Dpf={'off' if l1dpf_off else 'on'}, "
+        f"L1Dpf={'off' if l1dpf_off else '+'.join(args.l1d_prefetchers)}"
+        f"{' (VA)' if args.l1d_prefetch_va and not l1dpf_off else ''}, "
         f"L2pf={l2pf}, "
         f"BTB={'infinite' if args.infinite_btb else 'neoverse-v2'}, "
         f"L2TLB={_l2tlb_banner(args)}",

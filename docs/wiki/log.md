@@ -859,6 +859,34 @@ with a 1-cycle hit, against 3.3% at width 6 with 2 cycles. Comparison
 pages under `runs/sweep/20261110-0949-compare*`. Updated
 [[2026-11-03-perfect-l1i]] and `index.md`.
 
+## [2026-11-11] build | Pythia prefetcher and L2 prefetcher switch
+
+- `PythiaPrefetcher` (`src/mem/cache/prefetch/pythia.{hh,cc}`): a native
+  port of the DPC4 ChampSim Pythia module, without its memory-bandwidth
+  signal. `--l2-prefetchers` picks the L2 stack (default `bop`).
+- Smoke on jq-2598 (2M + 10M): runs clean, Pythia acts and trains.
+- The `isb-va` and `stems-va` L1D sweeps (`runs/sweep/l1d-pf/`) were
+  stopped unfinished on request (4 and 2 of 27 runs done; note in
+  `runs/sweep/l1d-pf/STOPPED-isb-va-stems-va`).
+- Sweep `runs/sweep/l2-pythia/bop-pythia` launched: 27 agentic tasks,
+  100M + 400M, against `runs/sweep/fetch-source/fdip-on-400M`.
+- Pages: [[pythia-prefetcher]], [[2026-11-11-l2-pythia]], [[neoverse-v2]],
+  [[index]].
+
+## [2026-11-11] sweep | BOP + Pythia sweep finished
+
+- 27/27 runs done. Geomean IPC +1.92% over `fdip-on-400M`, 25 tasks up
+  (jekyll-8167 -3.0%); L2 demand misses -7.4%; the jq-2598 baseline check
+  reproduces 1.614. Pythia issues 158.7M prefetches for 14.7M useful, and
+  more than half of all issued prefetches are already in the cache or an
+  MSHR. Page: [[2026-11-11-l2-pythia]].
+
+## [2026-11-11] sweep | BOP + Pythia 800M sweep launched
+
+- `runs/sweep/l2-pythia/bop-pythia-800M`: 27 agentic tasks, 200M + 800M,
+  against `runs/sweep/fetch-source/fdip-on-800M`. Page:
+  [[2026-11-11-l2-pythia]].
+
 ## [2026-11-12] experiment | JIT code versions in the PC trace and footprint pass
 
 - New [[2026-11-12-jit-code-versions]]. gem5 debug flag `ExecEncoding`
@@ -1228,12 +1256,45 @@ pages under `runs/sweep/20261110-0949-compare*`. Updated
   aggregates unchanged; the non-IPC aggregates of comparison pages built
   earlier are geomeans.
 
+## [2026-11-17] analysis | BOP + Pythia 800M results
+
+- `bop-pythia-800M` finished 2026-11-11 (27/27). Geomean IPC +2.23% over
+  `fdip-on-800M` in the sweep comparison, all 27 tasks up. The 400M figure
+  by the same measure is +2.03% (+1.92% from `run.log`, quoted earlier).
+  `run.log` IPC counts WFI time and gives core-11870 +28% and
+  nushell-13831 -5.6%. Page: [[2026-11-11-l2-pythia]].
+
 ## [2026-11-18] lint | Which MRS reads serialize
 - Code check: only system registers marked serializing decode to the
   serialize-before `Mrs64`; `TPIDR_EL0` reads are `MrsNonSer64`, while
   `CNTVCT_EL0` reads serialize. Flagged as a conflict on
   [[top-down-accounting]], whose Serialize section said every `MRS`
   serializes and named `TPIDR_EL0` as a cause.
+
+## [2026-11-19] build | Pythia reward fix
+
+- `PythiaPrefetcher` gains `skip_present` (no prefetch, and reward
+  `reward_already_present`, for a block already in the cache or an MSHR)
+  and `own_fills_only` (only fills of its own requests count), both on by
+  default. `--l2-prefetchers pythia-dpc4` keeps the old rewards and
+  reproduces the first smoke exactly. Fills carry a plain read command, so
+  ownership is tested on `requestorId`; gem5's BOP tests the command
+  (flagged, not verified).
+- Smoke on jq-2598: Pythia accuracy about 10% -> 33%, issued 75K -> 20K.
+- Sweep `runs/sweep/l2-pythia/bop-pythia-fixed` launched (27 tasks, 400M).
+- Pages: [[pythia-prefetcher]], [[2026-11-11-l2-pythia]], [[index]].
+
+## [2026-11-20] experiment | Pythia reward-fix sweep
+
+- `runs/sweep/l2-pythia/bop-pythia-fixed` (27 tasks, 400M) finished: IPC
+  geomean +1.3% over BOP, against +2.0% with the old rewards. Pythia
+  accuracy about 35% (was 9%), useful prefetches unchanged (14.5M vs
+  14.7M), L2 demand misses unchanged.
+- Extra-degree prefetches fell from 116.8M to 15.4M: an action whose first
+  block is present returns before its deeper blocks. Suspected cause of the
+  lost IPC (late prefetches), not yet tested.
+- `pythia_stats.py` takes the sweep directory as an argument.
+- Page: [[2026-11-11-l2-pythia]].
 
 ## [2026-11-26] fix | PC trace v3: commit ticks
 - New gem5 debug flag `ExecCommitTick` (`src/cpu/exetrace.cc`,
@@ -1418,3 +1479,10 @@ Ported the L3 from the rbdev PR (rahulbera/gem5#3) onto gfdev:
 below the private L2s; off by default, so earlier runs are unchanged. On
 gfdev it is not scaled by `--cache-scale` and is rejected with
 `--perfect-l2`. See [[neoverse-v2]].
+
+## [2026-12-07] build | Pythia replaced by the rahulbera/gem5#2 version
+`PythiaPrefetcher` is now the code of rahulbera/gem5#2 (commit
+`9195045ba5`): it ignores reads for ownership and page-table walks, sees
+upper-level prefetches with a PC of 0, and has no reward fix. The earlier
+port and its `pythia-dpc4` option are gone. [[2026-11-11-l2-pythia]] ran the
+earlier port, now flagged on the page. See [[pythia-prefetcher]].

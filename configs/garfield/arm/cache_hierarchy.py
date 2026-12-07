@@ -32,7 +32,8 @@ prefetcher from the L2 class), and an MMU/page-table-walker cache, all
 behind a per-core L2 crossbar. Prefetching is controlled by the four
 constructor flags (enable_fdp / enable_l1i_prefetch / enable_l1d_prefetch /
 enable_l2_prefetch); with FDP and the L1I tagged prefetcher both off the L1I
-has no prefetcher.
+has no prefetcher. l1d_prefetchers and l2_prefetchers pick the L1D and L2
+stacks (L1D_PREFETCHERS, L2_PREFETCHERS).
 
 With perfect_l2 the L2 and the per-core L2 crossbars are dropped: the L1s
 and the MMU cache connect straight to a memory bus with the L2 crossbar's
@@ -54,10 +55,18 @@ from typing import Optional
 
 from m5.objects import (
     BadAddr,
+    BOPPrefetcher,
     FetchDirectedPrefetcher,
+    IndirectMemoryPrefetcher,
+    IrregularStreamBufferPrefetcher,
     L2XBar,
     MultiPrefetcher,
+    PythiaPrefetcher,
+    SignaturePathPrefetcher,
+    SmsPrefetcher,
     SnoopFilter,
+    STeMSPrefetcher,
+    StridePrefetcher,
     SystemXBar,
     TaggedPrefetcher,
 )
@@ -74,6 +83,28 @@ from gem5.components.cachehierarchies.classic.private_l1_private_l2_cache_hierar
 
 from . import neoverse_v2
 
+# The L1D prefetchers --l1d-prefetchers can stack. stride is the one the
+# NeoverseV2 L1D class configures; the others keep gem5's defaults.
+L1D_PREFETCHERS = {
+    "stride": lambda: StridePrefetcher(
+        degree=8, latency=1, prefetch_on_access=True
+    ),
+    "sms": SmsPrefetcher,
+    "isb": IrregularStreamBufferPrefetcher,
+    "stems": STeMSPrefetcher,
+    "indirect": IndirectMemoryPrefetcher,
+    "spp": SignaturePathPrefetcher,
+}
+DEFAULT_L1D_PREFETCHERS = ("stride", "sms")
+
+# The L2 prefetchers --l2-prefetchers can stack. bop is the one the L2
+# class carries.
+L2_PREFETCHERS = {
+    "bop": BOPPrefetcher,
+    "pythia": PythiaPrefetcher,
+}
+DEFAULT_L2_PREFETCHERS = ("bop",)
+
 
 class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
     """Neoverse V2 private L1/L2 hierarchy with prefetcher toggles."""
@@ -84,6 +115,9 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         enable_l1i_prefetch: bool = True,
         enable_l1d_prefetch: bool = True,
         enable_l2_prefetch: bool = True,
+        l1d_prefetchers=DEFAULT_L1D_PREFETCHERS,
+        l1d_prefetch_va: bool = False,
+        l2_prefetchers=DEFAULT_L2_PREFETCHERS,
         cache_scale: int = 1,
         perfect_l2: bool = False,
         l1i_latency: Optional[int] = None,
@@ -108,6 +142,9 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         self._enable_l1i_prefetch = enable_l1i_prefetch
         self._enable_l1d_prefetch = enable_l1d_prefetch
         self._enable_l2_prefetch = enable_l2_prefetch
+        self._l1d_prefetchers = tuple(l1d_prefetchers)
+        self._l1d_prefetch_va = l1d_prefetch_va
+        self._l2_prefetchers = tuple(l2_prefetchers)
         self._cache_scale = cache_scale
         self._perfect_l2 = perfect_l2
         self._l1i_latency = l1i_latency
@@ -186,13 +223,37 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
 
             # L1D Stride+SMS stack is defined on the L1D class; detach it
             # for ablation.
+            # Any other list, or virtual-address training, replaces it, still
+            # under a MultiPrefetcher so the stats keep their prefetchersN
+            # names. With l1d_prefetch_va the prefetchers train on virtual
+            # addresses and get the MMU: a queued prefetcher without one
+            # drops every candidate that crosses a page.
             if not self._enable_l1d_prefetch:
                 self.l1dcaches[i].prefetcher = NULL
+            elif (
+                self._l1d_prefetchers != DEFAULT_L1D_PREFETCHERS
+                or self._l1d_prefetch_va
+            ):
+                pfs = [L1D_PREFETCHERS[n]() for n in self._l1d_prefetchers]
+                if self._l1d_prefetch_va:
+                    for pf in pfs:
+                        pf.use_virtual_addresses = True
+                        pf.registerMMU(cpu.mmu)
+                self.l1dcaches[i].prefetcher = MultiPrefetcher(prefetchers=pfs)
 
             # L2 BOP prefetcher is defined on the L2 class; detach it for
-            # ablation.
-            if not self._enable_l2_prefetch and not self._perfect_l2:
+            # ablation. Any other list replaces it, under a MultiPrefetcher
+            # that takes one prefetch from each in turn.
+            if self._perfect_l2:
+                pass
+            elif not self._enable_l2_prefetch:
                 self.l2caches[i].prefetcher = NULL
+            elif self._l2_prefetchers != DEFAULT_L2_PREFETCHERS:
+                self.l2caches[i].prefetcher = MultiPrefetcher(
+                    prefetchers=[
+                        L2_PREFETCHERS[n]() for n in self._l2_prefetchers
+                    ]
+                )
 
         if board.has_coherent_io():
             self._setup_io_cache(board)
