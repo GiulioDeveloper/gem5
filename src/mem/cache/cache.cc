@@ -939,6 +939,9 @@ Cache::serviceMSHRTargets(MSHR *mshr, const PacketPtr pkt, CacheBlk *blk)
         }
     }
 
+    if (blk && from_pref) {
+        blk->setFilledByPrefetch();
+    }
     if (blk && !from_core && from_pref) {
         blk->setPrefetched();
     }

@@ -389,6 +389,14 @@ BaseCache::handleTimingReqMiss(PacketPtr pkt, MSHR *mshr, CacheBlk *blk,
 
                 assert(pkt->req->requestorId() < system->maxRequestors());
                 stats.cmdStats(pkt).mshrHits[pkt->req->requestorId()]++;
+                if (pkt->isDemand()) {
+                    const auto *first =
+                        static_cast<MSHR::Target *>(mshr->getTarget());
+                    if (first->source == MSHR::Target::FromPrefetcher) {
+                        stats.demandMshrHitsOnPrefetch[
+                            first->pkt->req->requestorId()]++;
+                    }
+                }
 
                 // We use forward_time here because it is the same
                 // considering new targets. We have multiple
@@ -1519,6 +1527,9 @@ BaseCache::access(PacketPtr pkt, CacheBlk *&blk, Cycles &lat,
             blk->isSet(CacheBlk::ReadableBit))) {
         // OK to satisfy access
         incHitCount(pkt);
+        if (pkt->isDemand() && blk->wasFilledByPrefetch()) {
+            stats.demandHitsOnPrefetched[blk->getSrcRequestorId()]++;
+        }
 
         // Calculate access latency based on the need to access the data array
         if (pkt->isRead()) {
@@ -1729,6 +1740,7 @@ BaseCache::invalidateBlock(CacheBlk *blk)
     // If block is still marked as prefetched, then it hasn't been used
     if (blk->wasPrefetched()) {
         prefetcher->prefetchUnused();
+        stats.prefetchesEvictedUnused[blk->getSrcRequestorId()]++;
     }
 
     // Notify that the data contents for this address are no longer present
@@ -2336,6 +2348,15 @@ BaseCache::CacheStats::CacheStats(BaseCache &c)
              "number of data expansions"),
     ADD_STAT(dataContractions, statistics::units::Count::get(),
              "number of data contractions"),
+    ADD_STAT(demandHitsOnPrefetched, statistics::units::Count::get(),
+             "demand hits on blocks a prefetch of this cache brought in "
+             "(every hit), by the prefetcher that issued it"),
+    ADD_STAT(demandMshrHitsOnPrefetch, statistics::units::Count::get(),
+             "demand misses that joined an in-flight prefetch's MSHR, by "
+             "the prefetcher that issued it"),
+    ADD_STAT(prefetchesEvictedUnused, statistics::units::Count::get(),
+             "prefetched blocks evicted or invalidated without a demand "
+             "hit, by the prefetcher that issued them"),
     cmd(MemCmd::NUM_MEM_CMDS)
 {
     for (int idx = 0; idx < MemCmd::NUM_MEM_CMDS; ++idx)
@@ -2568,6 +2589,14 @@ BaseCache::CacheStats::regStats()
 
     dataExpansions.flags(nozero | nonan);
     dataContractions.flags(nozero | nonan);
+
+    for (auto *v : {&demandHitsOnPrefetched, &demandMshrHitsOnPrefetch,
+                    &prefetchesEvictedUnused}) {
+        v->init(max_requestors).flags(total | nozero | nonan);
+        for (int i = 0; i < max_requestors; i++) {
+            v->subname(i, system->getRequestorName(i));
+        }
+    }
 }
 
 void

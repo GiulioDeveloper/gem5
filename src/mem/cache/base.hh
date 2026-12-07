@@ -1144,6 +1144,24 @@ class BaseCache : public ClockedObject
          */
         statistics::Scalar dataContractions;
 
+        /**
+         * Demand hits on blocks a prefetch of this cache brought in, every
+         * hit for the block's lifetime, by the prefetcher that issued it.
+         */
+        statistics::Vector demandHitsOnPrefetched;
+
+        /**
+         * Demand misses that joined an MSHR a prefetch of this cache had
+         * allocated (the prefetch was still in flight), by prefetcher.
+         */
+        statistics::Vector demandMshrHitsOnPrefetch;
+
+        /**
+         * Blocks a prefetch of this cache brought in that were evicted or
+         * invalidated without a demand hit, by prefetcher.
+         */
+        statistics::Vector prefetchesEvictedUnused;
+
         /** Per-command statistics */
         std::vector<std::unique_ptr<CacheCmdStats>> cmd;
     } stats;

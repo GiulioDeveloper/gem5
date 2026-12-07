@@ -182,6 +182,9 @@ class CacheBlk : public TaggedEntry
         if (other.wasPrefetched()) {
             setPrefetched();
         }
+        if (other.wasFilledByPrefetch()) {
+            setFilledByPrefetch();
+        }
         setCoherenceBits(other.coherence);
         setTaskId(other.getTaskId());
         setPartitionId(other.getPartitionId());
@@ -204,6 +207,7 @@ class CacheBlk : public TaggedEntry
         TaggedEntry::invalidate();
 
         clearPrefetched();
+        _filledByPrefetch = false;
         clearCoherenceBits(AllBits);
 
         setTaskId(context_switch_task_id::Unknown);
@@ -259,6 +263,17 @@ class CacheBlk : public TaggedEntry
 
     /** Marks this blocks as a recently prefetched block. */
     void setPrefetched() { _prefetched = true; }
+
+    /**
+     * Whether a prefetch of this cache brought the block in, including a
+     * prefetch that a demand caught while it was in flight. Unlike the
+     * prefetched bit, a demand hit does not clear it; only invalidation
+     * does.
+     */
+    bool wasFilledByPrefetch() const { return _filledByPrefetch; }
+
+    /** Marks the block as brought in by a prefetch of this cache. */
+    void setFilledByPrefetch() { _filledByPrefetch = true; }
 
     /**
      * Get tick at which block's data will be available for access.
@@ -497,6 +512,9 @@ class CacheBlk : public TaggedEntry
 
     /** Number of references to this block since it was brought in. */
     unsigned _refCount = 0;
+
+    /** Whether a prefetch of this cache brought the block in. */
+    bool _filledByPrefetch = false;
 
     /**
      * Tick on which the block was inserted in the cache. Its value is only

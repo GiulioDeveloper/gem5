@@ -311,6 +311,9 @@ NoncoherentCache::serviceMSHRTargets(MSHR *mshr, const PacketPtr pkt,
         }
     }
 
+    if (blk && from_pref) {
+        blk->setFilledByPrefetch();
+    }
     if (blk && !from_core && from_pref) {
         blk->setPrefetched();
     }
