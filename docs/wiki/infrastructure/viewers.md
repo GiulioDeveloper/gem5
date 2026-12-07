@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-11-16
+updated: 2026-12-01
 sources:
   - "[[legacy-log/agentic/task-tracing-guide]]"
   - analysis_scripts/tasktrace/window_view.py
@@ -68,6 +68,16 @@ how the core behaves around scheduling points.
   any other metric, and `check_topdown()` warns on stderr if a block
   differs from gem5's own formulas by over 1e-4 (the code has drifted from
   `tdm.cc`).
+- **Prefetch effectiveness stack** (2026-12-01, builds with the cache
+  prefetch counters; L2 stack for BOP added the same day): per block,
+  L1D (and L2) demand accesses split into covered
+  (hit on a prefetched line, every hit), uncovered (other hits and misses)
+  and, stacked above them and past a dotted 100% line, extra (prefetched
+  lines evicted unused, per access). Group *Prefetch* also has the parts as
+  metrics, with uncovered split into hit and miss, and late prefetches.
+  Definitions: [[2026-12-01-l1d-prefetch-effectiveness]]. The stacked
+  panel code is shared with the top-down breakdown (`STACKS` in
+  `window_view.html`; `pf_stacks()` in `window_view.py` describes a stack).
 - **Dashed line = the window value from summed stats**, not the mean of the
   bars ([[aggregating-metrics]]: window IPC 0.956 vs mean bar 1.21 on
   framework-52684).

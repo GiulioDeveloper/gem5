@@ -31,6 +31,7 @@
   --ev-exit: #d0442a;
   --ev-tool: #4a3aa7;
   --td-ret: #1baf7a; --td-bad: #e34948; --td-fe: #2a78d6; --td-be: #eda100;
+  --pf-0: #1baf7a; --pf-1: #b4bcc4; --pf-2: #e34948;
   --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --font-label: "IBM Plex Sans Condensed", "Arial Narrow", "IBM Plex Sans", system-ui, sans-serif;
   --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -47,6 +48,7 @@
     --ev-switch_kernel: #59626a; --ev-exec: #d95926; --ev-fork_process: #199e70;
     --ev-fork_thread: #199e70; --ev-exit: #ef6a50; --ev-tool: #9085e9;
     --td-ret: #199e70; --td-bad: #e66767; --td-fe: #3987e5; --td-be: #c98500;
+    --pf-0: #199e70; --pf-1: #4b535a; --pf-2: #e66767;
     color-scheme: dark;
   }
 }
@@ -61,6 +63,7 @@
   --ev-switch_kernel: #59626a; --ev-exec: #d95926; --ev-fork_process: #199e70;
   --ev-fork_thread: #199e70; --ev-exit: #ef6a50; --ev-tool: #9085e9;
   --td-ret: #199e70; --td-bad: #e66767; --td-fe: #3987e5; --td-be: #c98500;
+  --pf-0: #199e70; --pf-1: #4b535a; --pf-2: #e66767;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -249,7 +252,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
   ];
   const KIND_LABEL = Object.fromEntries(KINDS);
   const TD_KEY = "td_stack";
-  const DEFAULT_METRICS = ["ipc", TD_KEY, "l1i_mpki", "itlb_mpki", "br_mpki", "l1d_mpki", "rename_blocked"];
+  const DEFAULT_METRICS = ["ipc", TD_KEY, "l1i_mpki", "itlb_mpki", "br_mpki", "l1d_mpki", "pf_l1d_stack", "pf_l2_stack", "rename_blocked"];
   const $ = (id) => document.getElementById(id);
   const ov = $("overview"), mc = $("main"), ac = $("aligned"), tip = $("tip");
 
@@ -311,6 +314,44 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
     const t = niceTicks(0, mx, 2);
     return { max: Math.max(mx, t[t.length - 1] || mx), ticks: t.filter((x) => x > 0) };
   }
+  // Stacked panels: the top-down breakdown (TD_KEY) and D.stacks
+  // (window_view.pf_stacks). Each gives its parts bottom up (leaves), their
+  // colours, the values its y axis must fit (vals), and its labels.
+  const STACKS = {};
+  if (TD) STACKS[TD_KEY] = {
+    group: "Top-down", chip: "Breakdown (stacked)",
+    chipTitle: "Rename slots split into the top-down categories, stacked per block",
+    unit: "% slots", leaves: () => tdLeafM, col: () => tdCol,
+    vals: (ka, kb) => tdParentM ? tdParentM.v.slice(ka, kb + 1).concat([tdParentM.mean]) : [],
+    scale: tdScale, parent: () => tdParentM,
+    title: () => tdParentM ? `${tdParentM.label} ${fmtV(tdParentM, tdParentM.mean)}` : "Top-down",
+    sub: () => `Level ${tdLvl} · % of all slots`,
+    alTitle: () => "Top-down" + (tdParentM ? ": " + tdParentM.label : " breakdown"),
+    tipTitle: "Top-down breakdown",
+  };
+  // A stack whose parts can pass 100% (extra above covered + uncovered):
+  // its axis reaches at least 100%, drawn as a reference line.
+  const overScale = (vals) => {
+    const mx = Math.max(1, ...vals.filter((v) => v !== null && v !== undefined)) * 1.05;
+    const t = niceTicks(0, mx, 2);
+    return { max: Math.max(mx, t[t.length - 1] || mx), ticks: t.filter((x) => x > 0) };
+  };
+  (D.stacks || []).forEach((st) => {
+    const parts = st.parts.map(mOf);
+    if (parts.some((m) => !m)) return;
+    const total = (k) => parts.reduce((a, m) => a + (m.v[k] || 0), 0);
+    STACKS[st.key] = {
+      group: st.group, chip: st.label + " (stacked)",
+      chipTitle: parts.map((m) => m.label).join(", ") + ", stacked per block",
+      unit: st.unit, leaves: () => parts,
+      col: () => Object.fromEntries(parts.map((m, i) => [m.key, colors["pf-" + i]])),
+      vals: (ka, kb) => { const o = []; for (let k = ka; k <= kb; k++) o.push(total(k)); return o; },
+      scale: overScale, parent: () => null, ref: 1,
+      title: () => st.title || st.label, sub: () => st.unit,
+      alTitle: () => st.label, tipTitle: st.label,
+    };
+    ORDER.splice(Math.max(0, ORDER.indexOf(st.parts[0])), 0, st.key);
+  });
   const S = D.sched;
   const marks = S ? S.marks : [];
   const kindOf = (k) => k.startsWith("tool_") ? "tool" : k;
@@ -400,6 +441,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
     ["switch_process", "switch_thread", "switch_kernel", "exec", "fork_process", "fork_thread", "exit", "tool"]
       .forEach((k) => (colors["ev-" + k] = g("--ev-" + k)));
     ["ret", "bad", "fe", "be"].forEach((k) => (colors["td-" + k] = g("--td-" + k)));
+    [0, 1, 2].forEach((k) => (colors["pf-" + k] = g("--pf-" + k)));
     if (TD) refreshTd();
   }
   const evColor = (k) => colors["ev-" + kindOf(k)] || colors.ink3;
@@ -433,7 +475,8 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
     const mgroups = [];
     M.forEach((m) => { let g = mgroups.find((x) => x.name === m.group); if (!g) mgroups.push(g = { name: m.group, ms: [] }); g.ms.push(m); });
     $("picker").innerHTML = mgroups.map((g) => `<div class="pgroup"><span class="gl">${esc(g.name)}</span>` +
-      (g.name === "Top-down" && TD ? `<button class="chip" data-k="${TD_KEY}" title="Rename slots split into the top-down categories, stacked per block" aria-pressed="${selected.includes(TD_KEY)}">Breakdown (stacked)</button>` : "") +
+      Object.entries(STACKS).filter(([, st]) => st.group === g.name).map(([k, st]) =>
+        `<button class="chip" data-k="${k}" title="${esc(st.chipTitle)}" aria-pressed="${selected.includes(k)}">${esc(st.chip)}</button>`).join("") +
       g.ms.map((m) => `<button class="chip" data-k="${m.key}" title="${esc(m.desc)}" aria-pressed="${selected.includes(m.key)}">${esc(m.label)}</button>`).join("") + "</div>").join("") +
       (D.zeroMetrics && D.zeroMetrics.length ? `<div class="hint">Zero throughout, not shown: ${esc(D.zeroMetrics.join(", "))}</div>` : "");
     $("picker").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
@@ -541,7 +584,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
   const yTool = () => yCpu() + (S ? G.cpuH + 4 : 0);
   const yEv = () => yTool() + (hasTools() ? G.toolH + 4 : 0);
   const yPanels = () => (S ? yEv() + G.evH : G.axisH) + G.gap;
-  const panelHOf = (key) => key === TD_KEY ? 2 * G.panelH : G.panelH;
+  const panelHOf = (key) => STACKS[key] ? 2 * G.panelH : G.panelH;
   const panelY = (pi) => { let y = yPanels(); for (let i = 0; i < pi; i++) y += panelHOf(selected[i]) + G.panelGap; return y; };
   const plotX = (v) => G.labelW + (v - view[0]) / (view[1] - view[0]) * (W - G.labelW - G.right);
   const valAt = (x) => view[0] + (x - G.labelW) / (W - G.labelW - G.right) * (view[1] - view[0]);
@@ -619,7 +662,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
       c.globalAlpha = 1;
     }
 
-    selected.forEach((key, pi) => key === TD_KEY ? drawStackPanel(c, panelY(pi), ka, kb, blockPx) : drawPanel(c, mOf(key), panelY(pi), ka, kb, blockPx));
+    selected.forEach((key, pi) => STACKS[key] ? drawStackPanel(c, key, panelY(pi), ka, kb, blockPx) : drawPanel(c, mOf(key), panelY(pi), ka, kb, blockPx));
 
     // event lines through the panels
     if (S) {
@@ -649,7 +692,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
     selected.forEach((key, pi) => {
       const m = mOf(key), y = panelY(pi);
       c.textAlign = "right"; c.textBaseline = "top";
-      if (key === TD_KEY) { drawStackLabels(c, y); return; }
+      if (STACKS[key]) { drawStackLabels(c, y, key); return; }
       c.font = `600 12px ${colors.label}`; c.fillStyle = colors.ink;
       c.fillText(clipText(c, m.label, G.labelW - 52), x0 - 44, y);
       c.font = `11px ${colors.label}`; c.fillStyle = colors.ink3;
@@ -793,11 +836,12 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
     yTickLabels.push({ y, sc, m, Y });
   }
 
-  // Stacked top-down shares per block, bottom up in tdLeafM order, with a
+  // A stacked panel (STACKS[key]): its parts per block, bottom up, with a
   // 1px surface gap above every segment tall enough to keep it.
-  function drawStackPanel(c, y, ka, kb, blockPx) {
-    const h = panelHOf(TD_KEY), x0 = G.labelW, x1 = W - G.right;
-    const sc = tdScale(tdParentM ? tdParentM.v.slice(ka, kb + 1).concat([tdParentM.mean]) : []);
+  function drawStackPanel(c, key, y, ka, kb, blockPx) {
+    const st = STACKS[key], L = st.leaves(), col = st.col();
+    const h = panelHOf(key), x0 = G.labelW, x1 = W - G.right;
+    const sc = st.scale(st.vals(ka, kb));
     const Y = (v) => y + h - Math.max(0, Math.min(1, v / sc.max)) * h;
     c.fillStyle = colors.rule; c.fillRect(x0, y + h, x1 - x0, 1);
     const stack = (xa, w, vals) => {
@@ -805,13 +849,13 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
       vals.forEach((v, i) => {
         if (!(v > 0)) return;
         const ya = Y(acc + v), yb = Y(acc), gap = yb - ya > 3 ? 1 : 0; acc += v;
-        c.fillStyle = tdCol[tdLeafM[i].key]; c.fillRect(xa, ya + gap, w, Math.max(0.5, yb - ya - gap));
+        c.fillStyle = col[L[i].key]; c.fillRect(xa, ya + gap, w, Math.max(0.5, yb - ya - gap));
       });
     };
     if (blockPx >= 2) {
       const gap = blockPx > 6 ? 1 : 0;
       for (let k = ka; k <= kb; k++) {
-        const vals = tdLeafM.map((m) => m.v[k]);
+        const vals = L.map((m) => m.v[k]);
         if (vals.some((v) => v === null)) continue;
         const xa = plotX(B.s[k]) + gap, xb = plotX(B.e[k]);
         stack(xa, Math.max(1, xb - xa), vals);
@@ -821,7 +865,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
       let col = null, sums = null, wsum = 0;
       const flush = () => { if (col !== null && wsum > 0) stack(col, 1, sums.map((s) => s / wsum)); };
       for (let k = ka; k <= kb; k++) {
-        const vals = tdLeafM.map((m) => m.v[k]);
+        const vals = L.map((m) => m.v[k]);
         if (vals.some((v) => v === null)) continue;
         const px = Math.floor(plotX(B.s[k]));
         if (px !== col) { flush(); col = px; sums = vals.map(() => 0); wsum = 0; }
@@ -829,18 +873,23 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
       }
       flush();
     }
-    yTickLabels.push({ y, sc, m: { unit: "% slots" }, Y });
+    if (st.ref) {
+      const yr = Math.round(Y(st.ref)) + 0.5;
+      c.strokeStyle = colors.ink2; c.lineWidth = 1; c.setLineDash([2, 3]);
+      c.beginPath(); c.moveTo(x0, yr); c.lineTo(x1, yr); c.stroke(); c.setLineDash([]);
+    }
+    yTickLabels.push({ y, sc, m: { unit: st.unit }, Y });
   }
 
   // The breakdown's label column: its parts top down, with their share
   // over the whole window.
-  function drawStackLabels(c, y) {
-    const x0 = G.labelW, w = G.labelW - 52;
+  function drawStackLabels(c, y, key) {
+    const st = STACKS[key], col = st.col(), x0 = G.labelW, w = G.labelW - 52;
     c.font = `600 12px ${colors.label}`; c.fillStyle = colors.ink;
-    c.fillText(clipText(c, tdParentM ? `${tdParentM.label} ${fmtV(tdParentM, tdParentM.mean)}` : "Top-down", w), x0 - 44, y);
+    c.fillText(clipText(c, st.title(), w), x0 - 44, y);
     c.font = `11px ${colors.label}`; c.fillStyle = colors.ink3;
-    c.fillText(`Level ${tdLvl} · % of all slots`, x0 - 44, y + 15);
-    const rows = tdLeafM.slice().reverse(), lh = Math.min(14, (panelHOf(TD_KEY) - 32) / rows.length);
+    c.fillText(clipText(c, st.sub(), w), x0 - 44, y + 15);
+    const rows = st.leaves().slice().reverse(), lh = Math.min(14, (panelHOf(key) - 32) / rows.length);
     const size = lh < 12 ? 10 : 11;
     rows.forEach((m, i) => {
       const yy = y + 32 + i * lh;
@@ -850,7 +899,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
       c.font = `${size}px ${colors.label}`;
       const txt = clipText(c, m.label, w - vw - 18), right = x0 - 44 - vw - 5;
       c.fillText(txt, right, yy);
-      c.fillStyle = tdCol[m.key]; c.fillRect(right - c.measureText(txt).width - 12, yy + 1, 8, Math.min(8, lh - 2));
+      c.fillStyle = col[m.key]; c.fillRect(right - c.measureText(txt).width - 12, yy + 1, 8, Math.min(8, lh - 2));
     });
   }
 
@@ -920,7 +969,7 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
     }
     const offs = []; for (let o = -ctx; o <= ctx; o++) offs.push(o);
     selected.forEach((key, i) => {
-      if (key === TD_KEY) { alignedStack(c, i, evb, offs); return; }
+      if (STACKS[key]) { alignedStack(c, i, evb, offs, key); return; }
       const m = mOf(key);
       const stats = offs.map((o) => {
         const xs = [];
@@ -975,18 +1024,19 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
 
   // The breakdown around events: per offset, each part's mean over the
   // event blocks, stacked.
-  function alignedStack(c, i, evb, offs) {
+  function alignedStack(c, i, evb, offs, key) {
     const { cols, cellW, cellH } = alGeo;
+    const st = STACKS[key], L = st.leaves(), col = st.col(), par = st.parent();
     const stats = offs.map((o) => {
-      const ks = evb.map((b) => b + o).filter((k) => k >= 0 && k < NB && tdLeafM.every((m) => m.v[k] !== null));
-      return { o, n: ks.length, means: ks.length ? tdLeafM.map((m) => ks.reduce((a, k) => a + m.v[k], 0) / ks.length) : null };
+      const ks = evb.map((b) => b + o).filter((k) => k >= 0 && k < NB && L.every((m) => m.v[k] !== null));
+      return { o, n: ks.length, means: ks.length ? L.map((m) => ks.reduce((a, k) => a + m.v[k], 0) / ks.length) : null };
     });
     const cx = (i % cols) * cellW, cy = Math.floor(i / cols) * cellH + 4;
     const px0 = cx + 52, px1 = cx + cellW - 14, py0 = cy + 22, py1 = cy + cellH - 26;
-    const sc = tdScale(stats.map((s) => s.means && s.means.reduce((a, b) => a + b, 0)).concat(tdParentM ? [tdParentM.mean] : []));
+    const sc = st.scale(stats.map((s) => s.means && s.means.reduce((a, b) => a + b, 0)).concat(par ? [par.mean] : []));
     const Y = (v) => py1 - Math.max(0, Math.min(1, v / sc.max)) * (py1 - py0), bw = (px1 - px0) / offs.length;
     c.textBaseline = "alphabetic"; c.textAlign = "left";
-    c.font = `600 12px ${colors.label}`; c.fillStyle = colors.ink; c.fillText("Top-down" + (tdParentM ? ": " + tdParentM.label : " breakdown"), cx + 12, cy + 12);
+    c.font = `600 12px ${colors.label}`; c.fillStyle = colors.ink; c.fillText(st.alTitle(), cx + 12, cy + 12);
     c.textAlign = "right"; c.textBaseline = "middle"; c.font = `10.5px ${colors.font}`; c.fillStyle = colors.ink3;
     for (const tv of [0].concat(sc.ticks)) c.fillText(fmtV({ unit: "%" }, tv), px0 - 6, Y(tv));
     stats.forEach((s, j) => {
@@ -996,14 +1046,14 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
       s.means.forEach((v, q) => {
         if (!(v > 0)) return;
         const ya = Y(acc + v), yb = Y(acc), gap = yb - ya > 3 ? 1 : 0; acc += v;
-        c.fillStyle = tdCol[tdLeafM[q].key]; c.fillRect(xa, ya + gap, ww, Math.max(0.5, yb - ya - gap));
+        c.fillStyle = col[L[q].key]; c.fillRect(xa, ya + gap, ww, Math.max(0.5, yb - ya - gap));
       });
       if (s.o === 0) { c.strokeStyle = colors.focus; c.lineWidth = 1.5; c.strokeRect(xa - 0.5, py0 - 0.5, ww + 1, py1 - py0 + 1); }
     });
     c.fillStyle = colors.ink3; c.textAlign = "center"; c.textBaseline = "top"; c.font = `10.5px ${colors.font}`;
     const lab = new Set([-ctx, 0, ctx, -Math.round(ctx / 2), Math.round(ctx / 2)]);
     stats.forEach((s, j) => { if (lab.has(s.o)) c.fillText(s.o > 0 ? "+" + s.o : String(s.o), px0 + (j + 0.5) * bw, py1 + 4); });
-    alGeo.cells.push({ stack: true, stats, px0, px1, py0, py1, bw, cx, cy });
+    alGeo.cells.push({ stack: key, stats, px0, px1, py0, py1, bw, cx, cy });
   }
 
   // ---------- events table ----------
@@ -1057,12 +1107,16 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
   }
 
   function blockTip(k) {
-    const tdRow = (m) => {
+    const stRow = (m, col) => {
       const v = m.v[k], d = v !== null && m.mean ? v / m.mean - 1 : null;
-      return `<tr><td><i class="sw" style="background:${tdCol[m.key]};width:9px;height:9px"></i> ${esc(m.label)}</td><td class="n">${fmtV(m, v)}</td><td class="n dim">${d === null ? "" : (d >= 0 ? "+" : "") + (d * 100).toFixed(0) + "%"}</td></tr>`;
+      return `<tr><td><i class="sw" style="background:${col[m.key]};width:9px;height:9px"></i> ${esc(m.label)}</td><td class="n">${fmtV(m, v)}</td><td class="n dim">${d === null ? "" : (d >= 0 ? "+" : "") + (d * 100).toFixed(0) + "%"}</td></tr>`;
     };
     const rows = selected.map((key) => {
-      if (key === TD_KEY) return tdLeafM.slice().reverse().map(tdRow).join("") + (tdParentM ? tdRow(tdParentM).replace(/<i class="sw"[^>]*><\/i> /, "") : "");
+      const st = STACKS[key];
+      if (st) {
+        const col = st.col(), par = st.parent();
+        return st.leaves().slice().reverse().map((m) => stRow(m, col)).join("") + (par ? stRow(par, col).replace(/<i class="sw"[^>]*><\/i> /, "") : "");
+      }
       const m = mOf(key), v = m.v[k];
       const d = v !== null && m.mean ? v / m.mean - 1 : null;
       return `<tr><td>${esc(m.label)}</td><td class="n">${fmtV(m, v)}</td><td class="n dim">${d === null ? "" : (d >= 0 ? "+" : "") + (d * 100).toFixed(0) + "%"}</td></tr>`;
@@ -1205,8 +1259,9 @@ footer code { font-family: var(--font-data); color: var(--ink-2); overflow-wrap:
     const s = cell.stats[Math.min(cell.stats.length - 1, Math.max(0, Math.floor((x - cell.px0) / cell.bw)))];
     if (cell.stack) {
       if (!s || !s.means) { hideTip(); return; }
-      showTip(`<b>Top-down breakdown</b> <span class="m">offset ${s.o > 0 ? "+" : ""}${s.o} block${Math.abs(s.o) === 1 ? "" : "s"} · ${s.n} events</span><table>` +
-        tdLeafM.map((m, q) => [m, q]).reverse().map(([m, q]) => `<tr><td><i class="sw" style="background:${tdCol[m.key]};width:9px;height:9px"></i> ${esc(m.label)}</td><td class="n">${fmtV(m, s.means[q])}</td><td class="n dim">window ${fmtV(m, m.mean)}</td></tr>`).join("") + "</table>", e);
+      const st = STACKS[cell.stack], col = st.col();
+      showTip(`<b>${esc(st.tipTitle)}</b> <span class="m">offset ${s.o > 0 ? "+" : ""}${s.o} block${Math.abs(s.o) === 1 ? "" : "s"} · ${s.n} events</span><table>` +
+        st.leaves().map((m, q) => [m, q]).reverse().map(([m, q]) => `<tr><td><i class="sw" style="background:${col[m.key]};width:9px;height:9px"></i> ${esc(m.label)}</td><td class="n">${fmtV(m, s.means[q])}</td><td class="n dim">window ${fmtV(m, m.mean)}</td></tr>`).join("") + "</table>", e);
       return;
     }
     if (!s || s.mean === null) { hideTip(); return; }

@@ -1472,6 +1472,55 @@ switch-in: 36% of user code from the previous slice, 83% from the last 8,
 4% new; tools 83% from the previous slice. See
 [[2026-12-03-switch-state-retention]].
 
+## [2026-12-01] build | L1D prefetch effectiveness: cache counters and window stack
+
+- New per-requester cache stats in `BaseCache::CacheStats`:
+  `demandHitsOnPrefetched` (every demand hit on a block a prefetch of the
+  cache brought in; a new block flag, `filledByPrefetch`, survives the
+  first hit), `demandMshrHitsOnPrefetch` (demands that joined an in-flight
+  prefetch) and `prefetchesEvictedUnused` (attributed per prefetcher,
+  unlike `pfUnused` under `MultiPrefetcher`). Built, not yet run.
+- `window_view`: `pf_l1d_*` metrics and a stacked panel (covered,
+  uncovered, extra over 100%); the stacked-panel code now serves any stack,
+  top-down included. Rendered with stand-in stats on an old run.
+- Smoke script `runs/pf-effectiveness/smoke.sh` (jq-2598, 2M + 10M, with
+  counter checks), for the user to run.
+- Pages: [[2026-12-01-l1d-prefetch-effectiveness]], [[viewers]], [[index]].
+
+## [2026-12-01] experiment | L1D prefetch effectiveness: rubocop, BOP off
+
+- `runs/pf-effectiveness/rubocop-nol2pf` (100M + 400M, `--disable-l2-prefetch`,
+  in tmux): counter checks pass. Covered 35.0% of L1D demand accesses
+  (SMS 41.9M of 45.8M hits), uncovered 65.0% (miss 6.0%, late 1.5%),
+  extra 0.7%. Stride: 1.11M late joins on 1.65M issued; SMS: 42% of its
+  prefetches unused. IPC 0.929 vs 0.957 with BOP (older build).
+- Page: [[2026-12-01-l1d-prefetch-effectiveness]], [[index]].
+
+## [2026-12-01] experiment | L1D prefetch effectiveness: rubocop, L1D prefetchers off
+
+- `runs/pf-effectiveness/rubocop-nol1dpf` (100M + 400M,
+  `--disable-l1d-prefetch`, BOP on). Against the all-on baseline: L1D
+  demand misses 11.46M to 6.29M (-45%), IPC +6.5%; BOP alone +3.0%. The
+  covered share (35%) overstates misses removed (~4% of accesses) about
+  ninefold. Page: [[2026-12-01-l1d-prefetch-effectiveness]].
+
+## [2026-12-01] tool | Window page: L2 (BOP) prefetch stack
+
+- `window_view` stacks the L2's own prefetchers too (`pf_l2_*`). rubocop
+  with BOP on: covered 15.3% of L2 demand accesses, late 15.3% (equal by
+  coincidence, not per block), extra 10.2%; checks pass. About 900 flagged
+  L2 hits come from non-prefetcher sources (flagged as a conflict). Pages:
+  [[2026-12-01-l1d-prefetch-effectiveness]], [[viewers]].
+
+## [2026-12-02] experiment | Prefetch effectiveness on 710.omnetpp_r
+
+- `runs/pf-effectiveness/omnetpp-allon` (20M + 400M, everything on;
+  restored through a symlink mirror because the shared SPEC resources are
+  not writable for this user). L1D: covered 16.4%, miss 24.0%, extra
+  14.1%; SMS issued 34.4M prefetches, 83% evicted unused. L2 (BOP): covered
+  13.3%, extra 0.6%. Checks pass. Page:
+  [[2026-12-01-l1d-prefetch-effectiveness]].
+
 ## [2026-12-07] config | Optional shared L3 in the Neoverse V2 hierarchy
 Ported the L3 from the rbdev PR (rahulbera/gem5#3) onto gfdev:
 `--enable-l3` (`--l3-size`, `--l3-assoc`) puts an L3 class from

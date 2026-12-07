@@ -73,6 +73,7 @@ Human-facing outputs: [[publish]].
 - [[2026-11-13-no-prefetch-cache-hierarchy]]: every cache prefetcher off (`--disable-prefetch`, decoupled front end kept) at width 8 with a 1-cycle L1I, agentic 1B + SPEC 400M (stamp 20261113-1805): IPC −22% SPEC, −18% agentic; where instruction and data accesses are served from and AMAT by level (in flight is the largest data part); L1D blocked up to 82% of cycles (ocio); first reading only
 - [[2026-11-05-front-end-width]]: gem5's 6-wide fetch/decode caps micro-ops into 8-wide rename; `--front-end-width 8` vs 6, agentic 1B + SPEC 200M sweeps launching
 - [[2026-11-11-l2-pythia]]: *(earlier Pythia port)* Pythia next to BOP at the L2 (`--l2-prefetchers bop,pythia`); geomean IPC +2.0% (400M) and +2.2% (800M), L2 demand misses -7.4%, most Pythia prefetches redundant; reward fix (`skip_present`, `own_fills_only`) raises Pythia's accuracy 9% -> 35% but gives only +1.3% (400M), suspected late prefetches
+- [[2026-12-01-l1d-prefetch-effectiveness]]: per-block L1D prefetch stack on the window page (covered = every hit on a prefetched line, uncovered, extra = prefetched lines evicted unused) from new per-requester cache counters; rubocop 400M with BOP off: covered 35% (almost all SMS), stride mostly late, extra 0.7%
 
 ## Findings
 
