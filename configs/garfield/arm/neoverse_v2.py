@@ -33,9 +33,19 @@
 # Local changes vs upstream:
 #   - L1 caches use LRU replacement (was RRIP).
 #   - BOP prefetcher moved from L1D to L2.
+# Deliberately not resynced with gem5 v26, whose stock model changed its
+# functional-unit latencies and op classes, ITTAGE, LeastLoaded IQ
+# insertion and L1 MSHRs. The warning below says so at every run.
 # -----------------------------------------------------------------------
 
 from m5.objects import *
+from m5.util import warn
+
+warn(
+    "Garfield's NeoverseV2 config is a pre-v26 copy and differs from gem5 "
+    "v26's stock Neoverse V2 model (functional-unit latencies, ITTAGE, "
+    "LeastLoaded IQ, L1 MSHRs)."
+)
 
 # -----------------------------------------------------------------------
 #                Neoverse V2 core configuration
