@@ -124,7 +124,7 @@ SimpleBTB::valid(ThreadID tid, Addr instPC)
 // @todo Create some sort of return struct that has both whether or not the
 // address is valid, and also the address.  For now will just use addr = 0 to
 // represent invalid entry.
-const PCStateBase *
+const BTBLookupResult
 SimpleBTB::lookup(ThreadID tid, Addr instPC, BranchType type)
 {
     stats.lookups[type]++;
@@ -132,11 +132,11 @@ SimpleBTB::lookup(ThreadID tid, Addr instPC, BranchType type)
     BTBEntry *entry = btb.accessEntry({instPC, tid});
 
     if (entry) {
-        return entry->target.get();
+        return BTBLookupResult(entry->target.get(), latency);
     }
 
     stats.misses[type]++;
-    return nullptr;
+    return BTBLookupResult();
 }
 
 bool
@@ -175,16 +175,24 @@ SimpleBTB::update(ThreadID tid, Addr instPC,
 {
     stats.updates[type]++;
 
-    BTBEntry *victim = btb.findVictim({instPC, tid});
+    BTBEntry *entry = btb.findEntry({instPC, tid});
+    if (entry) {
+        btb.accessEntry(entry);
+    } else {
+        // If non-existant make space
+        entry = btb.findVictim({instPC, tid});
+        btb.insertEntry({instPC, tid}, entry);
 
-    btb.insertEntry({instPC, tid}, victim);
-    victim->update(target, inst);
-
-    if (!tagMirror.empty()) {
-        const auto key = victim->getTag();
-        tagMirror[victim->getSet() * mirrorAssoc + victim->getWay()] =
-            mirrorKey(key.address, key.tid);
+        // Only a new insertion changes the slot's tag and thread; a hit
+        // keeps them, so its tagMirror word is already right.
+        if (!tagMirror.empty()) {
+            const auto key = entry->getTag();
+            tagMirror[entry->getSet() * mirrorAssoc + entry->getWay()] =
+                mirrorKey(key.address, key.tid);
+        }
     }
+
+    entry->update(target, inst);
 }
 
 

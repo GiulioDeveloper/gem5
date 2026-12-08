@@ -1755,6 +1755,11 @@ wait. All three are bit-identical to `trial1-fast`.
 - **Smaller items:** a ROB ring buffer, FDP ring buffers, a dense TLB side array, the
   remaining LSQ request allocations, in-place `DynInst` PCs, the ARM misc-register read
   fast path, commit-loop cleanups.
+- **BTB fast path for `MultiLevelBTB`:** the gem5 v26 merge brought in upstream's
+  multi-level BTB (#2822). The Trial 17 and 18 fast path (`probe()`, `tagMirror`,
+  `findFirstBranch()`) exists only in `SimpleBTB`, so a config that switches to
+  `MultiLevelBTB` falls back to the base class's per-address `valid()`/`getInst()`
+  search. Garfield's V2 config uses `SimpleBTB`.
 
 ## Overall result: parts 1 and 2, local
 

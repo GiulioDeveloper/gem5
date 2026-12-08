@@ -70,18 +70,19 @@ FetchDirectedPrefetcher::notifyFTQInsert(const o3::FetchTargetPtr &ft)
     const Addr start_blk_addr = blockAddress(ft->startAddress());
     const Addr end_blk_addr = blockAddress(ft->endAddress());
 
-    // A corrupted branch target (e.g. a small negative value used as a
-    // fetch address) can hand BAC a fetch target ending in the last
-    // cache block of the address space. With an address-compare bound,
-    // blk_addr <= end_blk_addr is then a tautology: blk_addr += blkSize
-    // wraps past MaxAddr to 0 and this loop never terminates, freezing
-    // the event loop inside a single tick. Iterate by block count
-    // instead; a wrapped target (end < start) prefetches nothing,
-    // exactly as before.
-    const Addr num_blks = (end_blk_addr >= start_blk_addr)
-        ? (end_blk_addr - start_blk_addr) / blkSize + 1 : 0;
-    Addr blk_addr = start_blk_addr;
-    for (Addr i = 0; i < num_blks; i++, blk_addr += blkSize) {
+    if (end_blk_addr < start_blk_addr) {
+        DPRINTF(HWPrefetch,
+                "Ignoring invalid FetchTarget range: "
+                "%#x -> %#x\n",
+                start_blk_addr, end_blk_addr);
+        return;
+    }
+
+    // Advancing an Addr past the final block near MaxAddr wraps it to zero.
+    // Bound iteration by a non-address counter so the loop still terminates.
+    const uint64_t num_blocks = (end_blk_addr - start_blk_addr) / blkSize + 1;
+    for (uint64_t block = 0; block < num_blocks; ++block) {
+        const Addr blk_addr = start_blk_addr + block * blkSize;
 
         // Check if the address is already in the prefetch queue
         auto it = std::find(pfq.begin(), pfq.end(), blk_addr);
