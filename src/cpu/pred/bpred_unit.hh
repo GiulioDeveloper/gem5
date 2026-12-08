@@ -378,6 +378,14 @@ class BPredUnit : public SimObject
      */
     void insertPredictorHistory(ThreadID tid, PredictorHistory *&bpu_history);
 
+    /** Notifies the "BTBMiss" probe: bpu_history was made without a BTB
+     *  hit. For the decoupled front end's placeholder histories. */
+    void
+    notifyBTBMiss(const PredictorHistory *bpu_history)
+    {
+        ppBTBMiss->notify(bpu_history);
+    }
+
     /**
      * Internal prediction function.
      */
@@ -513,6 +521,14 @@ class BPredUnit : public SimObject
 
     /** Miss-predicted branches */
     probing::PMUUPtr ppMisses;
+
+    /** "BTBMiss": a branch's history was made without a BTB hit, when it
+     *  was predicted. */
+    ProbePointArg<const PredictorHistory *> *ppBTBMiss = nullptr;
+
+    /** "CommitBranch": a branch committed, before the predictors are
+     *  updated with it. */
+    ProbePointArg<const PredictorHistory *> *ppCommitBranch = nullptr;
 
     /** @} */
 };

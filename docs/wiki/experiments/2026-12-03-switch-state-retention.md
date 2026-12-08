@@ -1,7 +1,7 @@
 ---
 type: experiment
 status: draft
-updated: 2026-12-03
+updated: 2026-12-08
 sources:
   - runs/sweep/20261127-1529-fe8-l1i1-trace
   - "[[2026-12-01-switch-causes]]"
@@ -9,6 +9,8 @@ sources:
   - "[[pc-trace]]"
   - src/cpu/pred/simple_btb.cc
   - analysis_scripts/tasktrace/switch_footprint.py
+  - "[[btb-miss-trace]]"
+  - runs/sweep/20261207-1424-fe8-l1i1-btbmiss
   - runs/sweep/20261127-1529-fe8-l1i1-trace/agentic/rubocop-13560/switch_footprint/
 tags: [context-switch, front-end, btb, icache, itlb, ras, design]
 ---
@@ -321,6 +323,127 @@ last used (pooled):
   switch-in is 1.7× the whole-slice median overall, 2.5× for OpenCode.
 - Caveats as above; pooled numbers weigh tasks by their slices.
 
+### BTB misses by where the branch was taken before (2026-12-07)
+
+New tool, [[btb-miss-trace]]: gem5 records every committed taken branch
+that missed in the BTB, matched exactly to the PC trace. First look, one
+100M-instruction rubocop window (not the traced sweep): 81% of OpenCode's
+BTB misses are on branches already taken. Of those, the thread last took
+the branch in its previous slice for 18% and in an earlier slice for 66%;
+42% would have hit in a fully associative LRU BTB of the same size. Only
+9% of the misses fall in the first 16K instructions after a switch-in.
+Numbers and caveats: [[btb-miss-trace#First look: rubocop-13560, 100M
+instructions (2026-12-07)]].
+
+### BTB misses across the 27 agentic tasks (2026-12-08)
+
+`runs/sweep/20261207-1424-fe8-l1i1-btbmiss`: the traced fe8-l1i1 baseline
+(27 tasks, settle 1, 20M warm-up, 1B detailed, `--front-end-width 8
+--l1i-cycles 1`) rerun with `--btb-miss-trace`. Stats and PC traces are
+identical to the baseline's (*suite no-perturbation*); every record matched
+the PC trace and the in-window records equal `mispredictDueToBTBMiss` in
+every run (*suite stat check*). Pooled over the 27 windows (27.0G
+instructions), replay driver left out: 18.2M misses, 0.90 per 1,000
+instructions (*suite tally*). Interactive page:
+`summary/btb_miss_origin.html` in the sweep.
+
+| group | misses | per 1K | taken before | this slice | previous slice | older slice | only other threads | stack dist. < 12K | < 24K | < 48K |
+|---|---|---|---|---|---|---|---|---|---|---|
+| OpenCode | 11.95M | 1.06 | 91% | 16% | 16% | 66% | 3% | 30% | 54% | 76% |
+| OpenCode's git | 1.76M | 0.82 | 67% | 12% | 13% | 9% | 66% | 35% | 62% | 84% |
+| tools | 3.77M | 0.56 | 90% | 57% | 23% | 15% | 5% | 61% | 85% | 94% |
+| other user | 0.37M | 2.65 | 77% | 4% | 32% | 53% | 11% | 34% | 54% | 69% |
+| kernel threads and idle | 0.36M | 5.93 | 96% | 0% | 61% | 35% | 5% | 28% | 68% | 88% |
+| all but the driver | 18.20M | 0.90 | 88% | 24% | 18% | 50% | 8% | 37% | 61% | 81% |
+
+The slice columns and the stack distances are shares of the misses on
+branches taken before. 10% of the misses are on branches never executed
+before in the trace, 1% on branches executed but never taken.
+
+- **Almost every miss is a branch taken before**: 88% (OpenCode 91%). The
+  BTB agrees: 89% of the misses are on evicted entries, 11% cold.
+- **Mostly from far back**: for OpenCode, the thread last took the branch
+  in an older slice than its previous one for 66% of these misses. Keeping
+  or restoring the last slice's state would reach at most the 16% from the
+  previous slice. Tools are the exception: 57% of their misses come from
+  the same slice.
+- **Mostly beyond the BTB's reach**: 37% of these misses have a stack
+  distance below 12K, so a fully associative LRU BTB of the same size
+  would have held them. 61% are within 24K and 81% within 48K (OpenCode
+  30%, 54%, 76%). The other 63% are capacity misses at 12K entries. The
+  37% within reach are conflict misses, replacement misses or wrong-path
+  pollution; these runs cannot split them.
+- **Switch-in is not where the misses are**: the miss rate in the first
+  1K instructions of a slice is 12 to 29 per 1,000 instructions against
+  about 1 later. But the first 16K instructions hold 1% of OpenCode's
+  instructions and 9% of its misses. Short-lived processes (other user
+  processes 32%) and kernel threads (88%) are the exception.
+- **Evictions follow instruction share**: by group, the slice running
+  at the eviction matches the instruction share: OpenCode 59% of the
+  evictions against 53% of the instructions, OpenCode's git 7% and 7%,
+  tools 19% and 18%, the replay driver 13% and 20%. A thread evicts its
+  own entries more often than its share (55% against 38%; with its
+  process, 74% against 59%), as expected: what evicts an entry is what
+  ran since its last use, mostly the thread itself. No group evicts
+  far beyond its share.
+- **Wrong path**: 23% of the evicting branches did not commit within 10K
+  cycles. The share is the same whichever thread evicted. 18% of the
+  evicting branches are kernel code. 31% of the evictions happened in the
+  slice of the miss (OpenCode 24%, tools 63%).
+- **Spread across tasks**: the miss rate without the driver ranges from
+  0.03 to 1.72 per 1,000 instructions. Tool-heavy windows (json-4237,
+  immutable-js-2006, fmt-3901, lombok-3479, gson-2134) have 54% to 77% of
+  their misses within 12K. In axios-5892 and bat-2835 the replay driver
+  ran most of the window, so their non-driver misses are few (48K and 37K).
+
+Provisional. For this BTB and these windows, the misses would be
+avoidable through capacity (a larger or second-level BTB, or prefilling
+from older history) more than through switch-time save and restore.
+
+#### Coverage against size, and the switch-out side (2026-12-08)
+
+The pass now also classes every committed taken branch and records, at
+each switch-in, the distinct taken branches the thread took in its last N
+slices ([[btb-miss-trace]]). The same sweep
+was rejoined; the new outputs were checked against a brute-force recount
+(*taken-class check* on [[btb-miss-trace]]). Pooled, OpenCode:
+
+| last N slices | 1 | 2 | 4 | 8 | 16 | 32 | 64 |
+|---|---|---|---|---|---|---|---|
+| distinct taken branches, mean | 2.2K | 3.7K | 5.8K | 8.8K | 13.0K | 18.1K | 23.8K |
+| median per switch-in | 0.7K | 1.7K | 3.0K | 6.5K | 10.9K | 14.1K | 17.6K |
+| misses last taken 1 to N slices ago | 14% | 26% | 37% | 48% | 59% | 65% | 71% |
+
+User and kernel code together; the BTB holds 12K. All groups but the
+driver: 1.8K, 2.8K, 4.2K, 6.1K, 8.5K, 11.5K, 14.7K, covering 16% to 58%.
+Tools: 2.8K to 8.7K, covering 21% to 34% (most of their misses are from
+the same slice).
+
+- **Coverage costs capacity**: the last 4 slices hold 5.8K distinct
+  taken branches on average (median 3.0K), half the BTB, for at most 37%
+  of OpenCode's misses. Past 8 slices the set outgrows the BTB (13K at 16)
+  while the coverage gains shrink. An upper bound only: how much of a set
+  is still resident, and what it would displace, needs the replay model.
+- **All taken branches**: 98% of the committed taken branches were
+  already taken earlier in the same slice, and miss 1.5 per 1,000. The
+  others are a branch's first take in a slice, so they count the distinct
+  branches the slice takes back from earlier ones. Those miss far more
+  often the older they are: 24% when last taken 1 slice ago, 48% at 2,
+  61% at 3–4, 66% to 69% beyond (OpenCode; all groups alike).
+- **Before switch-out**: the miss rate rises in the last 16K instructions
+  before a switch-out (OpenCode 6 to 16 per 1,000 instructions, against
+  about 1 overall). That stretch is mostly kernel code, the path into the
+  scheduler. It holds 0.9% of the instructions.
+- **Where the returning branches were last taken**: for OpenCode's misses
+  on branches from an earlier slice, the last take was within the last 16K
+  instructions before that slice's switch-out for 13%, within 128K for
+  34%, within 1M for 67%. In those spans a slice commits on average 0.6K,
+  1.1K and 1.7K distinct taken branches (a mean over slices, short ones
+  included). The end of a slice is not where the returning branches
+  concentrate.
+
+Provisional, as above.
+
 ## Conclusions
 
 None yet.
@@ -340,6 +463,11 @@ None yet.
 
 ## Open
 
+- Split the BTB misses within a 12K LRU's reach (37%) into set conflicts,
+  replacement and wrong-path pollution: replay the committed taken
+  branches through a 12K 6-way LRU model with `SimpleBTB`'s indexing and
+  compare.
+
 - Add a per-process
   (tgid) history next to the per-thread one, so code another OpenCode
   thread ran counts as shared.
@@ -352,6 +480,17 @@ None yet.
 - Read the prior work above into `docs/raw/`.
 
 ## Checks and one-offs
+
+- **suite no-perturbation**: the 27 runs of the BTB miss sweep against the
+  baseline sweep: every non-host column of `stats.tsv` and the whole PC
+  trace identical.
+- **suite stat check**: per run, the records with `mispred` = 1 committed in
+  the stats window equal `mispredictDueToBTBMiss_0::total` summed over the
+  blocks (27 of 27); `btb_miss_origin.py` matched every record (27.9M).
+- **suite tally**: a Python script (not kept) over the 27 `misses.csv` and
+  `slices.tsv`: counts pooled per group. The expected eviction shares give
+  each miss the instruction share, in the stats window, of the missing
+  thread, of its process and of each group.
 
 - **switch-footprint check**: a brute-force Python recount over the first
   20M lines of the rubocop trace: per-slice instruction, line and branch

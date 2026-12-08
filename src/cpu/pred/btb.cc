@@ -53,6 +53,13 @@ BranchTargetBuffer::BranchTargetBuffer(const Params &params)
 {
 }
 
+void
+BranchTargetBuffer::regProbePoints()
+{
+    ppUpdate = new ProbePointArg<UpdateProbeArg>(getProbeManager(), "Update");
+    ppInvalidate = new ProbePointArg<Tick>(getProbeManager(), "Invalidate");
+}
+
 BranchTargetBuffer::BranchTargetBufferStats::BranchTargetBufferStats(
                                                 statistics::Group *parent)
     : statistics::Group(parent),

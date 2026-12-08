@@ -80,6 +80,10 @@ BPredUnit::regProbePoints()
 {
     ppBranches = pmuProbePoint("Branches");
     ppMisses = pmuProbePoint("Misses");
+    ppBTBMiss = new ProbePointArg<const PredictorHistory *>(
+        getProbeManager(), "BTBMiss");
+    ppCommitBranch = new ProbePointArg<const PredictorHistory *>(
+        getProbeManager(), "CommitBranch");
 }
 
 void
@@ -186,6 +190,8 @@ BPredUnit::predict(const StaticInstPtr &inst, const InstSeqNum &seqNum,
             hist->targetProvider = TargetProvider::BTB;
             set(hist->target, btb_target);
         }
+    } else {
+        ppBTBMiss->notify(hist);
     }
 
     DPRINTF(Branch, "[tid:%i, sn:%llu] PC:%#x BTB:%s\n",
@@ -375,6 +381,8 @@ BPredUnit::commitBranch(ThreadID tid, PredictorHistory* &hist)
                 hist->seqNum, hist->pc, toString(hist->type),
                 hist->predTaken, hist->actuallyTaken,
                 hist->target->instAddr());
+
+    ppCommitBranch->notify(hist);
 
     // Update the branch predictor with the correct results.
     cPred->update(tid, hist->pc, hist->actuallyTaken, hist->bpHistory, false,

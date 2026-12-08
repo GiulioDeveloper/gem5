@@ -1,7 +1,7 @@
 ---
 type: meta
 status: current
-updated: 2026-11-16
+updated: 2026-12-08
 ---
 
 # Published outputs
@@ -22,6 +22,7 @@ date.
 | long-runs-guide | users running and analysing multi-billion-instruction runs (launch, compaction, stall split, checks, comparisons, per-process views) | [[long-runs]], [[pc-trace]], [[stats-blocks]], [[run-and-analysis-scripts]], [[guest-trng-hvc-stall]], [[comparing-configurations]], [[aggregating-metrics]], [[2026-10-23-rubocop-15g-cache-btb-tlb]], [[run-output-compression]] | https://claude.ai/artifact/Q59pV5tfkzizJsRkw87vGH | 2026-11-12 | 68192bbe68 |
 | top-down-guide | anyone reading or changing the top-down numbers (names, exact formulas, reasons, pitfalls, known problems) | [[top-down-accounting]], [[2026-11-03-top-down-validation]], [[2026-11-13-top-down-microbenchmarks]] | https://claude.ai/artifact/9AecQ66jR1esx2Q7bPepoL | 2026-11-13 | the commit after 387f75040f that adds the front-end fix |
 | metric-definitions | anyone reading the sweep comparison or window view (what each metric is, which gem5 stats and formula, what it leaves out, pitfalls) | [[metric-definitions]] | https://claude.ai/artifact/M3M8ih92cteVcaXhkhNSYV | 2026-11-16 | 9ff7bdd38c plus the uncommitted cache-hierarchy changes of 2026-11-16 |
+| btb-miss-trace-guide | collaborators and users of the BTB miss trace (method, probe points, join, checks, first results, other BTBs and upstream) | [[btb-miss-trace]], [[btb]], [[2026-12-03-switch-state-retention]] | https://claude.ai/artifact/8rB7PgPqrjFtK6MmFBpPTt | 2026-12-08 | committed together with this row |
 
 Slide decks are not in this table: the user edits them in place, so they
 are not rebuilt. They are registered in `presentations/`, one page each:

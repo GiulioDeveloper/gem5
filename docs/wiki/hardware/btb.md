@@ -1,7 +1,7 @@
 ---
 type: concept
 status: current
-updated: 2026-10-21
+updated: 2026-12-07
 sources:
   - "[[legacy-log/garfield/infinite-btb]]"
   - "[[legacy-log/research-log/agentic/2026-10-16-infinite-btb]]"
@@ -50,3 +50,10 @@ a missed taken branch. In decoupled mode `btb.misses` is 0
 (taken branches that missed, at update), and `bac.noHistByType` (every
 fetched branch without a prediction, wrong path and repeats included; its
 unconditional types are the costly misses).
+
+To see the misses one by one, use the [[btb-miss-trace]]
+(`--btb-miss-trace`): every committed taken branch without a BTB entry,
+with its commit tick (matched exactly to the [[pc-trace]]) and whether the
+BTB never had it or evicted it, and when and by which branch.
+`btb_miss_origin.py` classifies the misses by where the branch was taken
+before (this thread, its previous slice, other threads, never).

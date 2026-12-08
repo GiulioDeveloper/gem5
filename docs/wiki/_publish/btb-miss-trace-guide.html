@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTB Miss Trace Guide</title>
+<meta name="claude:search" content="A technical guide to the BTB miss trace of a gem5 research fork: how gem5 probe points record every costly branch target buffer miss, how the misses are matched to the committed-instruction trace and classed by where the branch was taken before, how the results were validated, and what changes when a different BTB design is used. A lab-manual page with a contents rail, tables and a small bar chart.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: the lab-manual column of the tracer guides (same family), sticky contents rail on wide screens; one column on phones. */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --fg: #18212b;
+  --muted: #566170;
+  --rule: #d8dde4;
+  --accent: #0e6a70;
+  --mark: #b0520c;
+  --code-bg: #eaeef2;
+  --keep: #0e6a70;
+  --drop: #c9d1da;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --s-1: 0.8125rem; --s0: 1rem; --s1: 1.25rem; --s2: 1.625rem; --s3: 2.25rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161c; --surface: #171e26; --fg: #e3e8ee; --muted: #9aa6b4;
+    --rule: #2a3440; --accent: #4fb8bd; --mark: #e8924a; --code-bg: #1d2630;
+    --keep: #4fb8bd; --drop: #2f3a47;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11161c; --surface: #171e26; --fg: #e3e8ee; --muted: #9aa6b4;
+  --rule: #2a3440; --accent: #4fb8bd; --mark: #e8924a; --code-bg: #1d2630;
+  --keep: #4fb8bd; --drop: #2f3a47;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--f-body); font-size: var(--s0); line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; padding-block: 40px 80px; }
+@media (max-width: 860px) { .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 56px; } }
+nav.toc { position: sticky; top: calc(24px + env(safe-area-inset-top, 0px)); align-self: start; font-size: var(--s-1); }
+@media (max-width: 860px) { nav.toc { position: static; } }
+nav.toc .label { font-family: var(--f-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-size: 0.72rem; margin-bottom: 8px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+nav.toc a { color: var(--fg); text-decoration: none; display: block; padding: 2px 0 2px 10px; border-left: 2px solid var(--rule); }
+nav.toc a:hover, nav.toc a:focus-visible { border-left-color: var(--accent); color: var(--accent); }
+main { min-width: 0; }
+.doc { max-width: 72ch; }
+header.masthead { display: grid; gap: 10px; margin-bottom: 28px; }
+.eyebrow { font-family: var(--f-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 600; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: var(--s3); margin: 0; }
+h2 { font-size: var(--s2); margin: 56px 0 12px; padding-top: 12px; border-top: 1px solid var(--rule); scroll-margin-top: 16px; }
+h3 { font-size: var(--s1); margin: 28px 0 8px; font-weight: 500; }
+p { margin: 0 0 14px; }
+.lede { font-size: 1.125rem; }
+.build { font-family: var(--f-mono); font-size: 0.75rem; color: var(--muted); border: 1px solid var(--rule); padding: 10px 12px; background: var(--surface); line-height: 1.5; }
+a { color: var(--accent); }
+code { font-family: var(--f-mono); font-size: 0.875em; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 3px; }
+.codeblock { position: relative; margin: 0 0 16px; }
+.codeblock pre { margin: 0; overflow-x: auto; background: var(--code-bg); padding: 14px 16px; font-family: var(--f-mono); font-size: 0.8125rem; line-height: 1.55; border-left: 3px solid var(--accent); }
+.codeblock pre code { background: none; padding: 0; font-size: inherit; }
+.copy { position: absolute; top: 6px; right: 6px; font-family: var(--f-mono); font-size: 0.7rem; background: var(--surface); color: var(--muted); border: 1px solid var(--rule); padding: 3px 8px; cursor: pointer; border-radius: 3px; }
+.copy:hover, .copy:focus-visible { color: var(--accent); border-color: var(--accent); }
+.tablewrap { overflow-x: auto; margin: 0 0 18px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.875rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+th { font-family: var(--f-mono); font-weight: 500; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td code { white-space: nowrap; }
+ul, ol.steps { padding-left: 1.25rem; margin: 0 0 16px; }
+li { margin-bottom: 6px; }
+.note { border-left: 3px solid var(--mark); background: var(--surface); padding: 12px 14px; margin: 0 0 18px; font-size: 0.9375rem; }
+.note strong { color: var(--mark); }
+figure { margin: 8px 0 24px; }
+figure .fig { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); padding: 12px; }
+figure svg { display: block; width: 100%; min-width: 560px; height: auto; }
+figcaption { font-size: var(--s-1); color: var(--muted); margin-top: 8px; }
+.svg-text { fill: var(--muted); font-family: var(--f-mono); font-size: 11px; }
+.svg-label { fill: var(--fg); font-family: var(--f-mono); font-size: 11px; }
+.pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 0 20px; }
+@media (max-width: 760px) { .pipeline { grid-template-columns: minmax(0, 1fr); } }
+.stage { background: var(--surface); border: 1px solid var(--rule); padding: 12px 12px; min-width: 0; }
+.stage .n { font-family: var(--f-mono); font-size: 0.72rem; color: var(--accent); letter-spacing: 0.06em; }
+.stage h4 { font-family: var(--f-display); font-weight: 600; margin: 4px 0 6px; font-size: 1.05rem; }
+.stage p { font-size: 0.8125rem; margin: 0; color: var(--muted); }
+.sizes { display: grid; gap: 14px; margin: 0 0 20px; }
+.size-row { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 4px 12px; align-items: center; font-size: 0.875rem; }
+@media (max-width: 520px) { .size-row { grid-template-columns: minmax(0, 1fr); } }
+.size-row .what { font-weight: 500; }
+.bars { display: grid; gap: 4px; min-width: 0; }
+.bar { display: flex; align-items: center; gap: 8px; font-family: var(--f-mono); font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bar span.fill { display: block; height: 12px; background: var(--drop); flex: none; }
+.bar.small span.fill { background: var(--keep); min-width: 3px; }
+footer { margin-top: 64px; font-size: var(--s-1); color: var(--muted); border-top: 1px solid var(--rule); padding-top: 16px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+html { scroll-behavior: smooth; }
+
+/* BTB miss guide additions */
+.lastn { display: grid; gap: 6px; margin: 0 0 8px; background: var(--surface); border: 1px solid var(--rule); padding: 14px 16px; }
+.ln { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 6.5rem; gap: 10px; align-items: center; font-family: var(--f-mono); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.ln .track { position: relative; height: 14px; }
+.ln .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--keep); }
+.ln .fill.over { background: var(--mark); }
+.ln .cap { position: absolute; top: -4px; bottom: -4px; border-left: 2px dashed var(--fg); }
+.ln .cov { text-align: right; color: var(--muted); white-space: nowrap; }
+.ln.head { color: var(--muted); }
+.stage.hot { border-color: var(--accent); border-width: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="label">Contents</div>
+  <ol>
+    <li><a href="#why">Why it exists</a></li>
+    <li><a href="#flow">The method at a glance</a></li>
+    <li><a href="#run">Running it</a></li>
+    <li><a href="#format">The trace</a></li>
+    <li><a href="#probes">Inside gem5: probe points</a></li>
+    <li><a href="#join">The join and the classes</a></li>
+    <li><a href="#page">The interactive page</a></li>
+    <li><a href="#checks">How it was checked</a></li>
+    <li><a href="#shown">What it shows so far</a></li>
+    <li><a href="#future">Other BTBs and upstream</a></li>
+    <li><a href="#limits">Limits</a></li>
+    <li><a href="#code">Where it is in the code</a></li>
+  </ol>
+</nav>
+<main>
+<div class="doc">
+<header class="masthead">
+  <div class="eyebrow">gem5 fork · branch gfdev · O3 core · decoupled front end</div>
+  <h1>BTB Miss Trace Guide</h1>
+  <p class="lede">How we record every BTB miss that costs a mispredict, match it to the committed instruction stream, and ask where the branch was taken before. The method runs on gem5 probe points, so it stays out of gem5's own code. The last part covers what changes with a different BTB design.</p>
+  <div class="build">Built from the project wiki on 2026-12-08, from the tree committed together with this guide's registry row (after efcba6fd08). Sources: docs/wiki/infrastructure/btb-miss-trace.md, docs/wiki/hardware/btb.md, docs/wiki/experiments/2026-12-03-switch-state-retention.md. This page is generated: fix the wiki, then rebuild.</div>
+</header>
+
+<h2 id="why">Why it exists</h2>
+<p>Agentic workloads switch threads often. The question behind the trace: <strong>are BTB misses on code the core has already seen, and so in principle avoidable</strong>, for example by saving and restoring a thread's BTB entries around a context switch? Counters only say how many misses there are. The trace says, for each miss, whether the branch was taken before, by which thread, how many of that thread's slices ago, and what pushed it out of the BTB.</p>
+<p>A <em>slice</em> is a thread's run on the core between a switch-in and the next switch-out, as the task tracer marks them.</p>
+
+<h2 id="flow">The method at a glance</h2>
+<div class="pipeline">
+  <div class="stage"><div class="n">1 · gem5</div><h4>Probe points</h4><p>The predictor and BTB announce misses, commits, entry writes and flushes.</p></div>
+  <div class="stage hot"><div class="n">2 · listener</div><h4>BTBMissTrace</h4><p>Writes one line per committed taken branch the BTB missed: <code>btb_miss.tsv.gz</code>.</p></div>
+  <div class="stage"><div class="n">3 · same run</div><h4>PC trace</h4><p>Every committed instruction with its commit tick and the task markers.</p></div>
+  <div class="stage"><div class="n">4 · offline</div><h4>Join</h4><p><code>btb_miss_origin.py</code> matches each miss by commit tick and PC and classes it.</p></div>
+  <div class="stage"><div class="n">5 · output</div><h4>Tables and page</h4><p><code>summary.md</code>, TSVs, and an interactive <code>report.html</code>.</p></div>
+</div>
+<p>Only step 1 touches gem5's own files. Steps 2 to 5 are in new files: the listener under <code>src/cpu/o3/probe/</code>, the join under <code>analysis_scripts/tasktrace/</code>.</p>
+
+<h2 id="run">Running it</h2>
+<div class="codeblock"><button class="copy" type="button">Copy</button><pre><code>PC_TRACE=1 run_scripts/tasktrace/o3-window.sh TASK SETTLE WARMUP DETAILED INTERVAL --btb-miss-trace
+python3 analysis_scripts/tasktrace/btb_miss_origin.py &lt;run&gt;     # → &lt;run&gt;/btb_miss_origin/ (with report.html)
+python3 analysis_scripts/tasktrace/btb_miss_origin_report.py --suite &lt;run&gt;... -o page.html</code></pre></div>
+<ul>
+<li><code>--btb-miss-trace [FILE]</code> adds the <code>BTBMissTrace</code> listener to the O3 core. The file goes to the output directory, by default <code>btb_miss.tsv.gz</code>. Any launcher that passes extra arguments to <code>virt_run.py</code> takes it, sweeps included.</li>
+<li>The join needs a PC trace with commit ticks (<code>PC_TRACE=1</code>, v3) <strong>from the same run</strong>.</li>
+<li>Size: about 1 record per 1,000 instructions on agentic windows; 160 KB gzipped per 2.2M instructions on a cold window.</li>
+</ul>
+
+<h2 id="format">The trace</h2>
+<div class="codeblock"><button class="copy" type="button">Copy</button><pre><code>#	btb_miss_trace	v1
+#	columns	commit_tick	miss_tick	sn	pc	type	target	mispred	status	inserts	insert_tick	evict_tick	evictor
+208644866280	208644862950	3	fffffbfffddf6490	DirectCond	fffffbfffddf6488	1	cold	0	-	-	-</code></pre></div>
+<p>One line per record, in commit order. Ticks are absolute; addresses are hex without <code>0x</code>, as in the PC trace; <code>-</code> means no value.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Column</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>commit_tick</code></td><td>The tick the branch committed: the PC trace's commit tick for the same instruction.</td></tr>
+<tr><td><code>miss_tick</code></td><td>When the miss was found: in decoupled mode, when BAC made a not-taken placeholder for a branch it had not detected; otherwise the predictor's BTB lookup.</td></tr>
+<tr><td><code>sn</code>, <code>pc</code>, <code>type</code>, <code>target</code></td><td>The O3 sequence number, the branch, its <code>BranchType</code>, its actual target.</td></tr>
+<tr><td><code>mispred</code></td><td>1 if squashed as a mispredict (always, in decoupled mode).</td></tr>
+<tr><td><code>status</code></td><td>The BTB's history of the address at the miss: <code>cold</code> never inserted, <code>evicted</code> replaced by another branch, <code>flushed</code> removed by a flush, <code>resident</code> inserted again after the lookup passed it.</td></tr>
+<tr><td><code>inserts</code>, <code>insert_tick</code></td><td>Times the address was inserted, and the last time.</td></tr>
+<tr><td><code>evict_tick</code>, <code>evictor</code></td><td>When its last entry was replaced, and the branch whose insertion replaced it.</td></tr>
+</tbody></table></div>
+<p>A record is written for every committed taken branch without a BTB hit. In decoupled mode that is exactly the <code>mispredictDueToBTBMiss</code> count.</p>
+
+<h2 id="probes">Inside gem5: probe points</h2>
+<p>Probe points are gem5's standard way to observe a component without changing it: the component calls <code>notify</code> at an event, and any listener object registered on it receives the event. The trace uses five:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Probe point</th><th>On</th><th>Notified when</th></tr></thead>
+<tbody>
+<tr><td><code>Commit</code></td><td>O3 CPU (already upstream)</td><td>Each instruction commits. Gives the commit tick.</td></tr>
+<tr><td><code>BTBMiss</code></td><td>Branch predictor</td><td>A branch's prediction was made without a BTB hit: in <code>predict()</code>, or for the decoupled front end's placeholder (one line in <code>bac.cc</code>).</td></tr>
+<tr><td><code>CommitBranch</code></td><td>Branch predictor</td><td>The predictor commits a branch, before training on it. The record is written here.</td></tr>
+<tr><td><code>Update</code></td><td>BTB base class</td><td>An entry is written: thread, PC, and an opaque handle for the entry.</td></tr>
+<tr><td><code>Invalidate</code></td><td>BTB base class</td><td>All entries are flushed.</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>The commit tick</strong> comes from the CPU's <code>Commit</code> probe. The predictor hears of a commit a cycle later, or later still after a squash, so its own tick would not match the PC trace.</li>
+<li><strong>The BTB history</strong> is rebuilt by the listener from <code>Update</code> and <code>Invalidate</code>. It records the full address each entry holds (the entry itself keeps only a partial tag), and per address its insertions and its last eviction. An insertion into an entry that held another address, tag aliases included, is that address's eviction. Replacing a duplicate of the same address is not.</li>
+<li><strong>Cost in gem5's own files:</strong> 56 added lines across the predictor, the BTB base class, <code>SimpleBTB</code>, <code>bac.cc</code> and one build file. The commit stage is untouched. With no listener attached, a probe's <code>notify</code> does nothing.</li>
+</ul>
+
+<h2 id="join">The join and the classes</h2>
+<p>A C++ pass (<code>btb_miss_origin.cc</code>, built on first use) reads the PC trace and the miss trace together. Both are in commit order, so a record matches the one instruction with the same commit tick and PC. From the committed stream before each miss it derives:</p>
+<ul>
+<li><strong>Where the branch was taken before</strong>: in this slice, 1, 2, 3–4 … 65+ of this thread's slices ago, only by other threads, executed but never taken, or never executed. User code is keyed by process and PC, kernel code by PC. "Taken" means the next committed instruction is not PC + 4 and not an exception entry.</li>
+<li><strong>Stack distance</strong>: distinct taken-branch PCs committed since this one was last taken. Below 12K, a fully associative LRU BTB of the same size would still hold it.</li>
+<li><strong>Who evicted it</strong>: the slice committing at the eviction tick, relative to the missing thread, and whether the evicting branch committed within 10K cycles (correct path) or not (probably wrong path).</li>
+<li><strong>Every taken branch</strong>, missed or not, gets the same class, so misses can be read against all taken branches.</li>
+<li><strong>The thread's last N slices</strong>: at each switch-in, the distinct taken branches the thread took in its last 1, 2, 4 … 64 slices.</li>
+<li><strong>Switch-out side</strong>: how many instructions before that slice's switch-out the thread last took a returning branch, and how many distinct taken branches a slice commits in its final 1K, 2K … instructions.</li>
+</ul>
+<p>Outputs in <code>&lt;run&gt;/btb_miss_origin/</code>: <code>misses.tsv</code> (every record), <code>slices.tsv</code> (one row per slice), <code>taken.tsv</code> (all taken branches by class), <code>misses.csv</code> (misses in the stats window), <code>summary.md</code> (tables per group, with the replay driver apart).</p>
+
+<h2 id="page">The interactive page</h2>
+<p><code>report.html</code> per run, or one suite page over many runs with a task picker. Pickers: task, group, user or kernel code, misses or all taken branches, counts or shares, theme. A table sits under every chart.</p>
+<ul>
+<li><strong>Misses by position after switch-in</strong>, per 1,000 instructions at each position, colored by where the branch was taken before.</li>
+<li><strong>Misses by position before switch-out</strong>, the same by instructions left in the slice.</li>
+<li><strong>Misses by branch type</strong>, the same colors.</li>
+<li><strong>The thread's last N slices</strong>: distinct taken branches against the BTB's 12K entries, with the share of misses those slices could cover.</li>
+</ul>
+<p>The stack distance, evictor and timing breakdowns are in the TSVs and <code>summary.md</code>, not on the page.</p>
+
+<h2 id="checks">How it was checked</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>No perturbation</td><td>Stats (host statistics aside) and PC trace identical with and without the trace, on one window and on all 27 tasks of the sweep.</td></tr>
+<tr><td>Stat equality</td><td>Records with a mispredict in the stats window equal <code>mispredictDueToBTBMiss</code>, in every run.</td></tr>
+<tr><td>Match</td><td>Every record matched the PC trace: 27.96M of 27.96M over the suite.</td></tr>
+<tr><td>Probe move</td><td>The probe-based listener and the earlier direct hooks give a byte-identical trace (69,562 lines), stats and task trace on a 5M-instruction window. The sweep's traces stay valid.</td></tr>
+<tr><td>Join recounts</td><td>Brute-force Python recounts of the classes, stack distances, last-N sets, tails and switch-out distances agree on every item checked.</td></tr>
+</tbody></table></div>
+
+<h2 id="shown">What it shows so far</h2>
+<div class="note"><strong>Provisional.</strong> One BTB (12K entries, 6-way, LRU, no ASID) and 27 agentic windows of 1B instructions, with the replay driver left out.</div>
+<ul>
+<li><strong>Almost every miss is a branch taken before</strong>: 88% (OpenCode 91%); 89% are on evicted entries.</li>
+<li><strong>Mostly from far back</strong>: of OpenCode's misses on branches taken before, the thread last took them in this slice for 16%, the previous slice for 16%, an older slice for 66%.</li>
+<li><strong>Mostly capacity</strong>: 37% have a stack distance below 12K, 61% below 24K, 81% below 48K.</li>
+<li><strong>Switch-in is not where the misses are</strong>: OpenCode's first 16K instructions of a slice hold 1% of its instructions and 9% of its misses.</li>
+</ul>
+<figure>
+<div class="lastn" role="img" aria-label="OpenCode, mean distinct taken branches in the thread's last N slices against the 12K BTB, with the share of misses they could cover">
+  <div class="ln head"><span>last N</span><span>distinct taken branches (dashed: 12K BTB)</span><span class="cov">misses covered</span></div>
+  <div class="ln"><span>1</span><span class="track"><span class="fill" style="width:9.2%"></span><span class="cap" style="left:50.0%"></span></span><span class="cov">2.2K · 14%</span></div>
+  <div class="ln"><span>2</span><span class="track"><span class="fill" style="width:15.4%"></span><span class="cap" style="left:50.0%"></span></span><span class="cov">3.7K · 26%</span></div>
+  <div class="ln"><span>4</span><span class="track"><span class="fill" style="width:24.2%"></span><span class="cap" style="left:50.0%"></span></span><span class="cov">5.8K · 37%</span></div>
+  <div class="ln"><span>8</span><span class="track"><span class="fill" style="width:36.7%"></span><span class="cap" style="left:50.0%"></span></span><span class="cov">8.8K · 48%</span></div>
+  <div class="ln"><span>16</span><span class="track"><span class="fill over" style="width:54.2%"></span><span class="cap" style="left:50.0%"></span></span><span class="cov">13.0K · 59%</span></div>
+  <div class="ln"><span>32</span><span class="track"><span class="fill over" style="width:75.4%"></span><span class="cap" style="left:50.0%"></span></span><span class="cov">18.1K · 65%</span></div>
+  <div class="ln"><span>64</span><span class="track"><span class="fill over" style="width:99.2%"></span><span class="cap" style="left:50.0%"></span></span><span class="cov">23.8K · 71%</span></div>
+</div>
+<figcaption>OpenCode, pooled over 27 tasks: mean distinct taken branches the thread took in its last N slices, at each switch-in, and the share of its misses on branches last taken 1 to N slices ago (an upper bound on what restoring those slices could cover). Past 8 slices the set outgrows the BTB.</figcaption>
+</figure>
+<p>So recording the last few slices covers a minority of the misses at half the BTB's capacity, and covering more needs more entries than the BTB has. How much of such a set is still resident, and what restoring it would push out, needs a replay model of the BTB: the next step.</p>
+
+<h2 id="future">Other BTBs and upstream</h2>
+<h3>Upstream merges</h3>
+<p>Every line changed in gem5's own files can conflict on a merge from upstream. With probes, those are 56 short lines of probe declarations and <code>notify</code> calls; the logic is in new files upstream never touches. The probe points are general (a BTB miss, a committed branch, an entry written, a flush), so they could be offered upstream, which would remove even that.</p>
+<h3>What a new BTB gets for free</h3>
+<ul>
+<li><code>BTBMiss</code> and <code>CommitBranch</code> sit on the predictor, so which branches miss, when, and their commit ticks are recorded <strong>whatever BTB is plugged in</strong>.</li>
+<li>The <code>resident</code> test calls <code>valid()</code>, which every BTB implements.</li>
+<li><code>Update</code> and <code>Invalidate</code> are declared on the base <code>BranchTargetBuffer</code>, so every BTB has them, but <strong>each one must call them</strong>: one <code>notify</code> where it writes an entry, one where it flushes. Today only <code>SimpleBTB</code> does; with the infinite BTB, misses would read <code>cold</code>.</li>
+</ul>
+<h3>Where the eviction inference holds</h3>
+<p>The listener reads "entry E now holds X, before it held Y" as "X evicted Y". That is right for any one-level BTB with fixed slots, whatever its size, associativity or replacement policy. It would be wrong for:</p>
+<ul>
+<li><strong>Multi-level BTBs</strong>: moving an entry between levels would look like an eviction.</li>
+<li><strong>Region- or block-based BTBs</strong> holding several branches per entry: one entry handle no longer names one branch.</li>
+<li><strong>BTBs that drop entries without overwriting them</strong>, for example on a context switch or an ASID change: those removals are not seen.</li>
+</ul>
+<h3>The fix when such a BTB arrives</h3>
+<p>Add an <code>Evict</code> probe point on the base class, where the BTB itself reports the branch it removed and why: replaced, moved to another level, or invalidated. The listener would use it where a BTB sends it and keep today's inference otherwise. About 10 lines in the base class and the listener, a few in each BTB that sends it. It is not added yet, because its fields depend on that BTB's design.</p>
+
+<h2 id="limits">Limits</h2>
+<ul>
+<li>The atomic settle trains no BTB, so a branch taken only during the settle reads <code>cold</code> while the join says it was taken before.</li>
+<li>The join sees committed instructions only; a branch inserted on a wrong path can be <code>evicted</code> without having been taken.</li>
+<li>The evicting slice is the one committing at the eviction tick; the eviction itself happens a little earlier, when the evicting branch resolves.</li>
+<li>Stack distance is per PC without address space, like <code>SimpleBTB</code> (no ASID); the taken-before classes are per address space.</li>
+<li>Wrong path is a heuristic: an evicting branch that does not commit within 10K cycles.</li>
+</ul>
+
+<h2 id="code">Where it is in the code</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>What</th><th>File</th></tr></thead>
+<tbody>
+<tr><td>The listener: trace, BTB history, commit ticks</td><td><code>src/cpu/o3/probe/btb_miss_trace.{hh,cc}</code>, <code>BTBMissTrace.py</code></td></tr>
+<tr><td>Predictor probe points</td><td><code>src/cpu/pred/bpred_unit.{hh,cc}</code></td></tr>
+<tr><td>BTB probe points</td><td><code>src/cpu/pred/btb.{hh,cc}</code>, notified in <code>simple_btb.cc</code></td></tr>
+<tr><td>Placeholder miss</td><td><code>src/cpu/o3/bac.cc</code> (one line)</td></tr>
+<tr><td>The option</td><td><code>configs/garfield/arm/sim_opts.py</code></td></tr>
+<tr><td>Join, tables, page</td><td><code>analysis_scripts/tasktrace/btb_miss_origin.{py,cc}</code>, <code>btb_miss_origin_report.py</code></td></tr>
+</tbody></table></div>
+
+<footer>Results: the 27-task sweep <code>runs/sweep/20261207-1424-fe8-l1i1-btbmiss</code>, suite page in its <code>summary/btb_miss_origin.html</code>. This page is private; share it from the Share menu.</footer>
+</div>
+</main>
+</div>
+<script>
+{
+  for (const b of document.querySelectorAll(".copy")) {
+    b.addEventListener("click", async () => {
+      const code = b.parentElement.querySelector("code").textContent;
+      try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; }
+      catch (e) { b.textContent = "Select and copy"; }
+      setTimeout(() => { b.textContent = "Copy"; }, 1500);
+    });
+  }
+}
+</script>
+</body>
+</html>

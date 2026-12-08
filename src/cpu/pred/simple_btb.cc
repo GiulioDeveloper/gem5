@@ -67,6 +67,9 @@ void
 SimpleBTB::memInvalidate()
 {
     btb.clear();
+    if (ppInvalidate) {
+        ppInvalidate->notify(curTick());
+    }
 }
 
 BTBEntry *
@@ -138,6 +141,7 @@ SimpleBTB::update(ThreadID tid, Addr instPC,
 
     btb.insertEntry({instPC, tid}, victim);
     victim->update(target, inst);
+    ppUpdate->notify({tid, instPC, victim});
 }
 
 

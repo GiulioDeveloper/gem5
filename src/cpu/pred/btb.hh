@@ -48,6 +48,7 @@
 #include "cpu/static_inst.hh"
 #include "params/BranchTargetBuffer.hh"
 #include "sim/clocked_object.hh"
+#include "sim/probe/probe.hh"
 
 namespace gem5
 {
@@ -71,6 +72,17 @@ class BranchTargetBuffer : public ClockedObject
      *  by CPU models that support it; BTBs that need architectural state
      *  (e.g. the current ASID) override this. */
     virtual void setThreadContext(ThreadID tid, ThreadContext *tc) {}
+
+    /** Payload of the "Update" probe: update() wrote the branch at pc into
+     *  entry (an opaque handle, the same for the same entry). */
+    struct UpdateProbeArg
+    {
+        ThreadID tid;
+        Addr pc;
+        const void *entry;
+    };
+
+    void regProbePoints() override;
 
     /** Checks if a branch address is in the BTB. Intended as a quick check
      *  before calling lookup. Does not update statistics.
@@ -116,6 +128,11 @@ class BranchTargetBuffer : public ClockedObject
   protected:
     /** Number of the threads for which the branch history is maintained. */
     const unsigned numThreads;
+
+    /** "Update": an entry was written. "Invalidate": all entries were
+     *  removed (memInvalidate()); the payload is the tick. */
+    ProbePointArg<UpdateProbeArg> *ppUpdate = nullptr;
+    ProbePointArg<Tick> *ppInvalidate = nullptr;
 
     struct BranchTargetBufferStats : public statistics::Group
     {

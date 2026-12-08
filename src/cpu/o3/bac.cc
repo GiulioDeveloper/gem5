@@ -875,6 +875,7 @@ BAC::updatePreDecode(ThreadID tid, const InstSeqNum seqNum,
             new BPredUnit::PredictorHistory(tid, seqNum, pc.instAddr(), inst);
         bpu->branchPlaceholder(tid, pc.instAddr(), inst->isUncondCtrl(),
                                hist->bpHistory);
+        bpu->notifyBTBMiss(hist);
 
         set(hist->target, std::unique_ptr<PCStateBase>(pc.clone()));
         inst->advancePC(*hist->target);

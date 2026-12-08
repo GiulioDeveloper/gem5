@@ -52,6 +52,7 @@ checkpoint, the region lengths) stay in the driver that owns them.
 import argparse
 
 from m5.objects import (
+    BTBMissTrace,
     EvesVP,
     EVtageVP,
     LastValueVP,
@@ -59,6 +60,7 @@ from m5.objects import (
     VtageVP,
 )
 
+from m5.proxy import Parent
 from m5.util.convert import toFrequency
 
 from garfield.arm.neoverse_v2 import (
@@ -144,6 +146,18 @@ def add_common_args(
         action="store_true",
         help="Replace the BTB with an unbounded, ASID-separated one "
         "(limit study; docs/wiki/hardware/infinite-btb-model.md).",
+    )
+    prefetch.add_argument(
+        "--btb-miss-trace",
+        nargs="?",
+        const="btb_miss.tsv.gz",
+        default=None,
+        metavar="FILE",
+        help="Write the BTB miss trace to FILE in the output directory "
+        "(default btb_miss.tsv.gz): one line per committed taken branch "
+        "that had no BTB entry, with its commit tick and the BTB's "
+        "history of the address (docs/wiki/infrastructure/"
+        "btb-miss-trace.md). Changes no timing.",
     )
     prefetch.add_argument(
         "--infinite-tlb",
@@ -572,6 +586,13 @@ def apply_core_knobs(cpu, args):
         cpu.decoupledFrontEnd = False
     if args.infinite_btb:
         cpu.branchPred.btb = NeoverseV2_InfiniteBTB()
+    if args.btb_miss_trace:
+        # A probe listener on the CPU (its manager), the predictor and BTB.
+        cpu.btbMissTrace = BTBMissTrace(
+            bpred=Parent.branchPred,
+            btb=Parent.branchPred.btb,
+            file=args.btb_miss_trace,
+        )
     if args.infinite_tlb and args.perfect_tlb:
         raise SystemExit(
             "--infinite-tlb has no effect under --perfect-tlb: no TLB "

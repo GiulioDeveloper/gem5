@@ -1410,3 +1410,90 @@ task selector, all tasks pooled). OpenCode, first 16K instructions after
 switch-in: 36% of user code from the previous slice, 83% from the last 8,
 4% new; tools 83% from the previous slice. See
 [[2026-12-03-switch-state-retention]].
+
+## [2026-12-07] experiment | BTB miss trace and its join to the PC trace
+New tool, asked for by the user to complement the switch footprint study:
+which BTB misses come from code already seen. `--btb-miss-trace` makes the
+branch predictor write every committed taken branch that had no BTB entry,
+with its exact commit tick (stamped by the O3 commit stage, so it matches
+the PC trace line for line) and the BTB's history of the address (cold,
+evicted when and by which branch, flushed). `btb_miss_origin.py` (C++ pass
+`btb_miss_origin.cc`) matches it to the PC trace and classes every miss by
+where the branch was taken before. Checked: no perturbation, record count
+equal to `mispredictDueToBTBMiss`, every record matched, a brute-force
+recount. New page [[btb-miss-trace]]; [[btb]], [[run-and-analysis-scripts]],
+[[index]] and [[2026-12-03-switch-state-retention]] updated.
+
+First look on a 100M-instruction rubocop window (fe8-l1i1 options): 81% of
+OpenCode's BTB misses are on branches already taken. Of those, the thread
+last took the branch in its previous slice for 18% and in an earlier slice
+for 66%; 42% fall within a fully associative 12K LRU's reach. Added to
+[[btb-miss-trace]] and [[2026-12-03-switch-state-retention]].
+Added the interactive page for it, `report.html` (`btb_miss_origin_report.py`,
+with `--suite` over several runs), in the style of the switch footprint report;
+the pass gained a `self_age` column. [[btb-miss-trace#The interactive page]].
+
+## [2026-12-07] experiment | BTB miss sweep launched
+User's request: the BTB miss trace over the whole suite.
+`runs/sweep/20261207-1424-fe8-l1i1-btbmiss`: the 27 agentic tasks of the traced
+fe8-l1i1 baseline with its options (settle 1, 20M warm-up, 1B detailed,
+`--front-end-width 8 --l1i-cycles 1`, PC trace) plus `--btb-miss-trace`,
+compared against `20261127-1529-fe8-l1i1-trace` (it should match exactly). The
+code was uncommitted (`efcba6fd08-dirty`); its diff is the sweep's
+`uncommitted.patch`. Noted in [[2026-12-03-switch-state-retention]].
+
+## [2026-12-08] experiment | BTB misses across the suite
+The BTB miss sweep (`runs/sweep/20261207-1424-fe8-l1i1-btbmiss`) finished:
+identical to the traced fe8-l1i1 baseline, record counts equal to
+`mispredictDueToBTBMiss` and every record matched in all 27 runs. Pooled
+without the replay driver: 0.90 misses per 1,000 instructions. 88% are on
+branches taken before; OpenCode last took most of them in an older slice
+than the previous one (66%); 37% are within a fully associative 12K LRU's
+reach. Few misses come right after switch-in, and evictions follow each
+group's instruction share. Added to [[2026-12-03-switch-state-retention]] and
+[[btb-miss-trace]]; the "Limits" heading of [[btb-miss-trace]] restored.
+
+## [2026-12-08] tool | BTB miss origin: all taken branches, last N slices, switch-out
+User's request: show the misses against all taken branches and add the
+switch-out view. `btb_miss_origin.cc` now:
+- classes every committed taken branch as it classes the misses;
+- records at each switch-in the distinct taken branches of the thread's
+  last 1 to 64 slices;
+- adds the switch-out side: `out_dist` per miss, plus the distinct taken
+  branches in the last 1K to 16M instructions of each slice.
+
+The page gains a misses / all-taken switch and three charts: position
+before switch-out, the last N slices against the BTB size with the misses
+they could cover, and when before its switch-out a branch was last taken.
+`summary.md` gains the last-N table. Checked: old outputs unchanged, and a
+brute-force recount matches. The sweep is rejoined. OpenCode's last 4
+slices hold 5.8K distinct taken branches on average and could cover at most
+37% of its misses; at 16 slices they would cover 59% but hold 13K, more
+than the BTB. [[btb-miss-trace]], [[run-and-analysis-scripts]] and
+[[2026-12-03-switch-state-retention]] updated.
+
+## [2026-12-08] tool | BTB miss page trimmed to the asked-for charts
+
+The interactive BTB miss page keeps the positions after switch-in and
+before switch-out, branch type, and the last N slices against the BTB size.
+Stack distance, evictor, timing and when-last-taken charts are gone from
+the page; their data stays in the pass's outputs. [[btb-miss-trace]] and
+[[run-and-analysis-scripts]] updated.
+
+## [2026-12-08] tool | BTB miss trace moved to probe points
+
+The BTB miss trace is now a probe listener, `BTBMissTrace`
+(`src/cpu/o3/probe/`), so it stays out of gem5's own code for upstream
+merges: the predictor, BTB and BAC carry only probe points (about 50
+lines), and the commit stage is back to upstream (its `Commit` probe gives
+the commit tick). Same output: a 5M-instruction window gives a
+byte-identical trace and stats. The sweep's traces stay valid.
+[[btb-miss-trace]] updated.
+
+## [2026-12-08] publish | BTB miss trace guide
+
+New output `btb-miss-trace-guide` (`_publish/btb-miss-trace-guide.html`):
+the method (probe points, listener, join, classes, page), its checks, the
+first suite results, and what other BTB designs and upstream merges imply.
+For it, [[btb-miss-trace]] gains "Other BTBs and upstream merges".
+Registered in [[publish]].
