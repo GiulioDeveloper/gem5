@@ -107,6 +107,11 @@ def create(args):
         readfile=args.script,
     )
 
+    # Restore only the checkpoint's non-zero pages, so a restore's RSS
+    # tracks the guest's real footprint instead of mem_size. The restored
+    # image is byte-identical to a full restore.
+    system.is_sparse_restore = True
+
     MemConfig.config_mem(args, system)
 
     # The disk is the QEMU-virt virtio-mmio slot 31 device (see QEMU_Virt).

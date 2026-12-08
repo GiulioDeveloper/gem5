@@ -299,7 +299,7 @@ class NeoverseV2RestoreProcessor(SwitchableProcessor):
     switch-key = ATOMIC (primed active before m5.instantiate -- receives the
     checkpoint's ThreadContext)."""
 
-    def __init__(self, detailed_core, atomic_core):
+    def __init__(self, detailed_core, atomic_core, clk_freq):
         self._start_key = "start"
         self._switch_key = "switch"
         self._current_is_start = True
@@ -311,6 +311,7 @@ class NeoverseV2RestoreProcessor(SwitchableProcessor):
         super().__init__(
             switchable_cores=switchable_cores,
             starting_cores=self._start_key,
+            clk_freq=clk_freq,
         )
 
     @overrides(SwitchableProcessor)
@@ -354,7 +355,9 @@ else:
         detailed_core, **sim_opts.cache_kwargs(args)
     )
 
-processor = NeoverseV2RestoreProcessor(detailed_core, make_atomic_core())
+processor = NeoverseV2RestoreProcessor(
+    detailed_core, make_atomic_core(), clk_freq=args.clk_freq
+)
 
 board = QemuVirtBoard(
     clk_freq=args.clk_freq,
@@ -383,6 +386,11 @@ board = QemuVirtBoard(
 # docker CLI's translations (ASID 0xeec), executed a Go text page and died of
 # SIGSEGV, while the same state resumed under KVM completes the workload.
 board.have_large_asid_64 = True
+
+# Restore only the checkpoint's non-zero pages, so a restore's RSS
+# tracks the guest's real footprint instead of mem_size. The restored
+# image is byte-identical to a full restore.
+board.is_sparse_restore = True
 
 if not args.gen_ref and args.restore_dir is None:
     raise SystemExit("--restore-dir is required unless --gen-ref")
