@@ -1,7 +1,7 @@
 ---
 type: experiment
 status: open
-updated: 2026-12-02
+updated: 2026-12-07
 sources:
   - src/cpu/o3/fetch.cc
   - src/cpu/o3/decode.cc
@@ -35,6 +35,12 @@ Interim results from 12 runs per suite (2026-11-06) under Results.
 - **Fetch to decode and decode to rename move micro-ops**, at most
   `decodeWidth` a cycle (`fetch.cc`, `insts_to_decode < decodeWidth`;
   `decode.cc`, `toRenameIndex < decodeWidth`).
+- **The O3 decode stage does not crack.** The gem5 docs say instructions
+  are decoded in decode, but the ISA decoder (`dec_ptr->decode`) and
+  `fetchMicroop` are both called from `Fetch::fetch`. `DefaultDecode`
+  only passes `DynInst`s (already micro-ops) to rename, marks those with
+  no sources ready to issue, and resolves PC-relative unconditional
+  branches early (`src/cpu/o3/decode.cc`). Rechecked 2026-12-07.
 - So rename sees at most 6 micro-ops a cycle. Its 8 slots can never all be
   filled from the front end, and the top-down accounting
   ([[top-down-accounting]]) charges the 2 missing slots of every cycle

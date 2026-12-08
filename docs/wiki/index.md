@@ -138,6 +138,7 @@ Human-facing outputs: [[publish]].
 - [[general-guidance]]: how we make decks: neutral titles, observations in the body, short decks, the figure scripts in `analysis_scripts/presentations/`
 - [[2026-11-10-cache-hierarchy-headroom]]: perfect-cache limit studies, 3 slides (IPC comparison of perfect L1I/L1D/L2/TLB)
 - [[2026-12-01-kernel-mode-context-switches]]: kernel mode and context switches at instruction level; slide 2: switches per task by kind and cause; slide 3: kernel share of cycles per task by exception; slide 4: system calls by caller
+- [[2026-12-07-paper-motivation]]: *(draft)* paper motivation: why cloud record-and-replay front-end warming (Ignite) does not carry over to agentic workloads; 3 placeholder slides from the 2026-12-07 meeting (record once, record the last slice, what the per-process package holds)
 
 ## Sources outside the wiki
 

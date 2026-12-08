@@ -1411,6 +1411,11 @@ switch-in: 36% of user code from the previous slice, 83% from the last 8,
 4% new; tools 83% from the previous slice. See
 [[2026-12-03-switch-state-retention]].
 
+## [2026-12-07] query | Where gem5 O3 cracks macro-ops
+Rechecked against the code because the gem5 docs say "decode": both the
+ISA decode and micro-op expansion run in `Fetch::fetch`; the O3 decode
+stage only forwards micro-ops. Note added to [[2026-11-05-front-end-width]].
+
 ## [2026-12-07] experiment | BTB miss trace and its join to the PC trace
 New tool, asked for by the user to complement the switch footprint study:
 which BTB misses come from code already seen. `--btb-miss-trace` makes the
@@ -1432,6 +1437,13 @@ for 66%; 42% fall within a fully associative 12K LRU's reach. Added to
 Added the interactive page for it, `report.html` (`btb_miss_origin_report.py`,
 with `--suite` over several runs), in the style of the switch footprint report;
 the pass gained a `self_age` column. [[btb-miss-trace#The interactive page]].
+
+## [2026-12-07] presentation | Paper-Motivation deck started
+New slide deck for the paper's motivation, from the research meeting
+notes: Ignite's record-once assumption, record-the-last-slice coverage,
+and the iTLB and RAS in the per-process metadata package. Cover and three
+placeholder slides; evidence to be added one point at a time. New page
+[[2026-12-07-paper-motivation]]; [[index]] updated.
 
 ## [2026-12-07] experiment | BTB miss sweep launched
 User's request: the BTB miss trace over the whole suite.
