@@ -41,6 +41,13 @@ timing. Paired with a fixed-latency memory set to the L2 hit latency
 
 l1i_latency, when set, overrides the L1I tag, data and response latency
 (cycles); the default is the L1Cache value in neoverse_v2.py.
+
+With enable_l3, the L2s share an L3 (the L3 class) through a coherent
+crossbar in front of the memory bus; without it, they connect to the
+memory bus directly. l3_size and l3_assoc override the size and the
+associativity of the L3 class. cache_scale does not scale the L3, and
+enable_l3 cannot be combined with perfect_l2, which has no L2s to put an
+L3 under.
 """
 
 from typing import Optional
@@ -80,7 +87,15 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         cache_scale: int = 1,
         perfect_l2: bool = False,
         l1i_latency: Optional[int] = None,
+        enable_l3: bool = False,
+        l3_size: Optional[str] = None,
+        l3_assoc: Optional[int] = None,
     ) -> None:
+        if enable_l3 and perfect_l2:
+            raise ValueError(
+                "enable_l3 cannot be combined with perfect_l2: there are "
+                "no L2s to put the L3 under"
+            )
         # Sizes here are unused (incorporate_cache builds the real caches
         # from the neoverse_v2 classes); passed for documentation only.
         super().__init__(
@@ -96,6 +111,9 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         self._cache_scale = cache_scale
         self._perfect_l2 = perfect_l2
         self._l1i_latency = l1i_latency
+        self._enable_l3 = enable_l3
+        self._l3_size = l3_size
+        self._l3_assoc = l3_assoc
 
     def incorporate_cache(self, board: AbstractBoard) -> None:
         num_cores = board.get_processor().get_num_cores()
@@ -127,6 +145,20 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
                 cache.data_latency = self._l1i_latency
                 cache.response_latency = self._l1i_latency
         self.mmubuses = [L2XBar(width=64) for _ in range(num_cores)]
+
+        # The level below the L2s: the shared L3, or the memory bus.
+        if self._enable_l3:
+            self.l3bus = L2XBar()
+            self.l3cache = neoverse_v2.L3()
+            if self._l3_size is not None:
+                self.l3cache.size = self._l3_size
+            if self._l3_assoc is not None:
+                self.l3cache.assoc = self._l3_assoc
+            self.l3bus.mem_side_ports = self.l3cache.cpu_side
+            self.l3cache.mem_side = self.membus.cpu_side_ports
+            below_l2 = self.l3bus
+        else:
+            below_l2 = self.membus
 
         for i in range(num_cores):
             cpu = board.get_processor().get_cores()[i].core
@@ -174,7 +206,7 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
             else:
                 l1_bus = self.l2buses[i]
                 self.l2buses[i].mem_side_ports = self.l2caches[i].cpu_side
-                self.membus.cpu_side_ports = self.l2caches[i].mem_side
+                below_l2.cpu_side_ports = self.l2caches[i].mem_side
 
             cpu.connect_icache(self.l1icaches[i].cpu_side)
             self.l1icaches[i].mem_side = l1_bus.cpu_side_ports

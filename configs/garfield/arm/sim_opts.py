@@ -33,6 +33,8 @@ than the run mode lives here so the drivers cannot drift apart:
 
   * the DRAM model presets (``MEM_FACTORIES``) and ``--clk-freq`` /
     ``--mem-type`` / ``--mem-size``,
+  * the optional shared L3 (``--enable-l3`` / ``--l3-size`` /
+    ``--l3-assoc``),
   * the front-end / prefetcher ablation switches (``--disable-fdp``,
     ``--disable-l1i-prefetch``, ``--disable-l1d-prefetch``,
     ``--disable-l2-prefetch``, ``--disable-prefetch``) and the limit
@@ -51,18 +53,6 @@ checkpoint, the region lengths) stay in the driver that owns them.
 
 import argparse
 
-from m5.objects import (
-    BTBMissTrace,
-    EvesVP,
-    EVtageVP,
-    LastValueVP,
-    MemRenamePredictor,
-    VtageVP,
-)
-
-from m5.proxy import Parent
-from m5.util.convert import toFrequency
-
 from garfield.arm.neoverse_v2 import (
     L1D,
     L1I,
@@ -72,6 +62,17 @@ from garfield.arm.neoverse_v2 import (
     NeoverseV2_InfiniteL2TLB,
 )
 
+from m5.objects import (
+    BTBMissTrace,
+    EvesVP,
+    EVtageVP,
+    LastValueVP,
+    MemRenamePredictor,
+    VtageVP,
+)
+from m5.proxy import Parent
+from m5.util.convert import toFrequency
+
 from gem5.components.memory.simple import SingleChannelSimpleMemory
 from gem5.components.memory.single_channel import (
     DIMM_DDR5_4400,
@@ -79,6 +80,8 @@ from gem5.components.memory.single_channel import (
     DIMM_DDR5_8400,
     SingleChannelDDR4_2400,
 )
+
+from . import neoverse_v2
 
 MEM_FACTORIES = {
     "DDR4_2400": SingleChannelDDR4_2400,
@@ -133,6 +136,28 @@ def add_common_args(
         "cracks macro-ops at fetch). Default: the NeoverseV2 config, 6. "
         "8 matches rename and V2's MOP-cache delivery rate "
         "(docs/wiki/experiments/2026-11-05-front-end-width.md).",
+    )
+    machine.add_argument(
+        "--enable-l3",
+        action="store_true",
+        help="Add a shared L3 below the private L2s (the L3 class in "
+        "neoverse_v2.py, sized after Graviton 4).",
+    )
+    machine.add_argument(
+        "--l3-size",
+        type=str,
+        default=None,
+        help="L3 capacity, overriding the L3 class (36MiB); only with "
+        "--enable-l3. size / (64 B x ways) must be a power of two, so "
+        "with the default 18 ways use 9, 18, 36 or 72MiB, or also set "
+        "--l3-assoc (e.g. 32MiB with 16).",
+    )
+    machine.add_argument(
+        "--l3-assoc",
+        type=int,
+        default=None,
+        help="L3 associativity, overriding the L3 class (18); only with "
+        "--enable-l3.",
     )
 
     prefetch = parser.add_argument_group("prefetcher / front-end ablation")
@@ -511,6 +536,9 @@ def cache_kwargs(args):
         "cache_scale": args.cache_scale,
         "perfect_l2": args.perfect_l2,
         "l1i_latency": args.l1i_cycles,
+        "enable_l3": args.enable_l3,
+        "l3_size": args.l3_size,
+        "l3_assoc": args.l3_assoc,
     }
 
 
@@ -658,6 +686,15 @@ def _l2tlb_banner(args):
     return "1M" if args.infinite_tlb else "2K"
 
 
+def _l3_banner(args):
+    """L3 banner fragment."""
+    if not args.enable_l3:
+        return "no L3"
+    size = args.l3_size or f"{neoverse_v2.L3.size.value // 2**20}MiB"
+    assoc = args.l3_assoc or neoverse_v2.L3.assoc
+    return f"L3 {size} {assoc}-way shared"
+
+
 def describe(args):
     """The machine banner lines implied by the shared knobs."""
     if args.perfect_l2:
@@ -694,7 +731,7 @@ def describe(args):
     return [
         f"  core     : fetch/decode width {fe_width}, "
         f"rename {NeoverseV2.renameWidth}",
-        f"  caches   : {l1}, {l2} | "
+        f"  caches   : {l1}, {l2}, {_l3_banner(args)} | "
         f"FDP={'off' if fdp_off else 'on'}, "
         f"L1Ipf={'off' if l1ipf_off else 'on'}, "
         f"L1Dpf={'off' if l1dpf_off else 'on'}, "

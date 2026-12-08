@@ -1411,6 +1411,14 @@ switch-in: 36% of user code from the previous slice, 83% from the last 8,
 4% new; tools 83% from the previous slice. See
 [[2026-12-03-switch-state-retention]].
 
+## [2026-12-07] config | Optional shared L3 in the Neoverse V2 hierarchy
+Ported the L3 from the rbdev PR (rahulbera/gem5#3) onto gfdev:
+`--enable-l3` (`--l3-size`, `--l3-assoc`) puts an L3 class from
+`neoverse_v2.py` (36 MiB, 18 ways, NINE, about Graviton 4's CMN-700 SLC)
+below the private L2s; off by default, so earlier runs are unchanged. On
+gfdev it is not scaled by `--cache-scale` and is rejected with
+`--perfect-l2`. See [[neoverse-v2]].
+
 ## [2026-12-07] query | Where gem5 O3 cracks macro-ops
 Rechecked against the code because the gem5 docs say "decode": both the
 ISA decode and micro-op expansion run in `Fetch::fetch`; the O3 decode
