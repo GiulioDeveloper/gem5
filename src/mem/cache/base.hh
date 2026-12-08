@@ -1190,11 +1190,17 @@ class BaseCache : public ClockedObject
 
     const AddrRangeList &getAddrRanges() const { return addrRanges; }
 
-    MSHR *allocateMissBuffer(PacketPtr pkt, Tick time, bool sched_send = true)
+    /**
+     * @param keep_line false if the line must not be allocated in this
+     *        cache on fill even where allocOnFill would allocate it (a
+     *        prefetch for the next level only)
+     */
+    MSHR *allocateMissBuffer(PacketPtr pkt, Tick time, bool sched_send = true,
+                             bool keep_line = true)
     {
         MSHR *mshr = mshrQueue.allocate(pkt->getBlockAddr(blkSize), blkSize,
                                         pkt, time, order++,
-                                        allocOnFill(pkt->cmd));
+                                        keep_line && allocOnFill(pkt->cmd));
 
         if (mshrQueue.isFull()) {
             setBlocked((BlockedCause)MSHRQueue_MSHRs);
