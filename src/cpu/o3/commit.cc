@@ -757,7 +757,7 @@ Commit::checkForwardProgress()
             // ROB-head deadlock: the head is the oldest uncommitted inst.
             const DynInstPtr &head = rob->readHeadInst(tid);
             dumpRobHeadDeadlock(tid, head);
-            exitSimLoopNow(
+            exitSimulationLoopClassicNow(
                 csprintf("O3 ROB-head deadlock (cpu=%s tid=%d sn=%llu)",
                          cpu->name(), tid, head->seqNum),
                 1);
