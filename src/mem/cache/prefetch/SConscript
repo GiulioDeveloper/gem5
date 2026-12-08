@@ -33,6 +33,7 @@ SimObject('Prefetcher.py', sim_objects=[
     'StridePrefetcherHashedSetAssociative', 'StridePrefetcher',
     'SmsPrefetcher', 'TaggedPrefetcher', 'IndirectMemoryPrefetcher',
     'SignaturePathPrefetcher', 'SignaturePathPrefetcherV2',
+    'SignaturePathPPFPrefetcher', 'MLOPPrefetcher',
     'AccessMapPatternMatching', 'AMPMPrefetcher',
     'DeltaCorrelatingPredictionTables', 'DCPTPrefetcher',
     'IrregularStreamBufferPrefetcher', 'SlimAMPMPrefetcher',
@@ -42,6 +43,7 @@ SimObject('Prefetcher.py', sim_objects=[
 
 Source('access_map_pattern_matching.cc')
 Source('base.cc')
+Source('mlop.cc')
 Source('multi.cc')
 Source('bop.cc')
 Source('delta_correlating_prediction_tables.cc')
@@ -54,6 +56,7 @@ Source('sbooe.cc')
 Source('sms.cc')
 Source('signature_path.cc')
 Source('signature_path_v2.cc')
+Source('signature_path_ppf.cc')
 Source('slim_ampm.cc')
 Source('spatio_temporal_memory_streaming.cc')
 Source('stride.cc')
