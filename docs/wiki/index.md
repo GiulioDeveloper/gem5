@@ -30,7 +30,9 @@ Human-facing outputs: [[publish]].
 - [[infinite-btb-model]]: `InfiniteBTB` design, stats, validation
 - [[infinite-l2-tlb]]: the 1M-entry L2 TLB, why stock `ArmTLB`, validation
 - [[top-down-accounting]]: the O3 top-down slot breakdown (`core.topDown.*`): names (paper, stat, viewer key), definitions, conventions, known problems, fixes vs upstream PR #2392
+- [[mlop-prefetcher]]: `MLOPPrefetcher`, the multi-lookahead offset prefetcher (DPC3 2019) from the authors' code: access map, per-level offset scoring and rounds, the next-level fills into the L3, stats
 - [[pythia-prefetcher]]: `PythiaPrefetcher`, the reinforcement-learning data prefetcher from the DPC4 ChampSim module, the rahulbera/gem5#2 version; what differs from the module; the earlier port; stats
+- [[spp-ppf]]: SPP + Perceptron-based Prefetch Filtering (ISCA 2019): how SPP's signatures and lookahead work, the perceptron filter (features, tables, training), the paper's results, our `SignaturePathPPFPrefetcher` (SPPv2 + the authors' DPC3 filter) and how it differs, the SPPv2 GHR that never matches
 
 ## Infrastructure
 

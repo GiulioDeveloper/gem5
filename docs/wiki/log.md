@@ -1550,3 +1550,77 @@ Started `pythia-nol1dpf` on rubocop-13560 (100M + 400M,
 off, to read Pythia's L2 prefetch stack over time on the window page. A
 first run with the L1D prefetchers on was stopped after 10 minutes and
 deleted. See [[2026-12-07-l2-prefetcher-study]].
+
+## [2026-12-07] ingest | SPP + PPF paper
+Read Bhatia et al., *Perceptron-Based Prefetch Filtering* (ISCA 2019; the
+PDF is not kept in `docs/raw/`) and summarised it in [[spp-ppf]]: SPP's signature and
+lookahead, the perceptron filter, the paper's results. gem5's
+`SignaturePathPrefetcherV2` already matches the paper's SPP; the filter is
+to be added. Open: fill level without a shared LLC by default, and the
+thresholds the paper does not give.
+
+## [2026-12-07] experiment | Pythia check on rubocop: results
+`pythia-nol1dpf` on rubocop-13560 finished (40 min). Against BOP in the
+same setup: IPC 0.912 vs 0.910; late 4.7% vs 15.3% and extra 5.2% vs
+10.2% of L2 demand accesses; covered 12.8% vs 15.3%; L2 MPKI 9.47 vs
+9.24. One window. See [[2026-12-07-l2-prefetcher-study#Pythia check on rubocop-13560, L1D prefetchers off (2026-12-07)]].
+
+## [2026-12-07] analysis | Redundant prefetches in Pythia and BOP
+Corrected Pythia's issued count (2.03M, not 4.06M: the `MultiPrefetcher`
+wrapper counts `pfIssued` again) and documented how each prefetcher
+counts prefetches to blocks already in the L2. BOP snoops the cache and
+drops them before `pfIssued`. Pythia does not: 44% of its `pfIssued` are
+dropped by the cache afterwards. Its reward still scores them as
+correct-untimely. See [[2026-12-07-l2-prefetcher-study]].
+
+## [2026-12-07] build | SPP + PPF prefetcher
+Added `SignaturePathPPFPrefetcher` (`--l2-prefetchers spp-ppf`): SPPv2's
+tables with the perceptron filter and lookahead loop of the authors' DPC3
+code (CMU-SAFARI/Pythia `prefetcher/ppf_dev*`), whose thresholds the paper
+does not give (`τ_hi` −5, `τ_lo` −15, `θ_p` 90, `θ_n` −80). Candidates
+in the next-level fill band are not issued. Found that SPPv2's Global
+History Register can never match (flagged on [[spp-ppf]]); the new class
+has its own. Smoke run (jq-2598, 2M + 10M, L1D prefetchers off) clean.
+Started `spp-ppf-nol1dpf` on rubocop-13560. See [[spp-ppf#Our implementation]].
+
+## [2026-12-07] build | MLOP prefetcher
+Added `MLOPPrefetcher` (`--l2-prefetchers mlop`), ported from the
+authors' DPC3 code in CMU-SAFARI/Pythia with its L2 configuration. Levels
+whose best score asks for a next-level fill are selected but not issued.
+The smoke check ran clean; most selected offsets were next-level ones.
+Decided (the user) that the full study runs with the L3 on. See
+[[mlop-prefetcher]] and [[2026-12-07-l2-prefetcher-study#Decisions]].
+
+## [2026-12-07] experiment | SPP + PPF check on rubocop: results
+`spp-ppf-nol1dpf` on rubocop-13560 finished (42 min). IPC 0.955 (sum) /
+0.944 (`run.log`), about 5% above BOP and Pythia; extra 2.7%, late
+15.9%, L2 MPKI 9.16. The perceptron accepted 99.5% of candidates; the
+gain more likely comes from deep lookahead and the Prefetch Table's
+duplicate check. The BOP IPC conflict is likely `numCycles` leaving out
+WFI. See [[2026-12-07-l2-prefetcher-study#SPP + PPF check on rubocop-13560, L1D prefetchers off (2026-12-07)]].
+
+## [2026-12-07] build | L3 on for the L2 prefetcher study; next-level prefetches
+The study now runs every configuration with `--enable-l3` (the default
+36 MiB, the user's choice), into `runs/sweep/l2-prefetchers/l3/`.
+Added a next-level path to `QueuedPrefetcher` (`next_level_fills`,
+`calculatePrefetchByLevel`, a `nextLevel` requestor ID). The L2 allocates
+an MSHR for such a prefetch but does not keep the line, so the L3 does.
+SPP + PPF and MLOP use it when the L3 is on. Smoke check (jq-2598)
+consistent with the L2 not keeping those lines. Added `none-nol1dpf`
+and `bop-nol1dpf` to the launcher. See
+[[2026-12-07-l2-prefetcher-study#Next-level prefetches]].
+
+
+## [2026-12-07] fix | Prefetched L2 lines not marked with the next-level path
+`Cache::serviceMSHRTargets` read `mshr->allocOnFill()` after the targets
+had been extracted, which clears it, so no prefetch marked its line
+prefetched in any run with the next-level path. Now `blk != tempBlock`.
+The first L3 rubocop BOP run was invalid and discarded; the five L3
+rubocop checks were relaunched on the fixed build. See
+[[2026-12-07-l2-prefetcher-study#Next-level prefetches]].
+
+## [2026-12-07] result | Five L2 prefetchers on rubocop with the L3
+none / BOP / Pythia / SPP + PPF / MLOP, L1D prefetchers off, L3 on, fixed
+build: IPC 1.132 / 1.160 / 1.176 / 1.187 / 1.151 (`run.log`). MLOP sends
+two thirds of its prefetches to the L3. See
+[[2026-12-07-l2-prefetcher-study#Five-way check on rubocop-13560 with the L3, L1D prefetchers off (2026-12-07)]].

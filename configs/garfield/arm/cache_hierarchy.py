@@ -60,8 +60,10 @@ from m5.objects import (
     IndirectMemoryPrefetcher,
     IrregularStreamBufferPrefetcher,
     L2XBar,
+    MLOPPrefetcher,
     MultiPrefetcher,
     PythiaPrefetcher,
+    SignaturePathPPFPrefetcher,
     SignaturePathPrefetcher,
     SmsPrefetcher,
     SnoopFilter,
@@ -102,8 +104,13 @@ DEFAULT_L1D_PREFETCHERS = ("stride", "sms")
 L2_PREFETCHERS = {
     "bop": BOPPrefetcher,
     "pythia": PythiaPrefetcher,
+    "spp-ppf": SignaturePathPPFPrefetcher,
+    "mlop": MLOPPrefetcher,
 }
 DEFAULT_L2_PREFETCHERS = ("bop",)
+# L2 prefetchers that also prefetch into the next level. With enable_l3
+# they get next_level_fills, so those prefetches fill the L3 only.
+NEXT_LEVEL_L2_PREFETCHERS = ("spp-ppf", "mlop")
 
 
 class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
@@ -249,11 +256,13 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
             elif not self._enable_l2_prefetch:
                 self.l2caches[i].prefetcher = NULL
             elif self._l2_prefetchers != DEFAULT_L2_PREFETCHERS:
-                self.l2caches[i].prefetcher = MultiPrefetcher(
-                    prefetchers=[
-                        L2_PREFETCHERS[n]() for n in self._l2_prefetchers
-                    ]
-                )
+                pfs = []
+                for n in self._l2_prefetchers:
+                    pf = L2_PREFETCHERS[n]()
+                    if self._enable_l3 and n in NEXT_LEVEL_L2_PREFETCHERS:
+                        pf.next_level_fills = True
+                    pfs.append(pf)
+                self.l2caches[i].prefetcher = MultiPrefetcher(prefetchers=pfs)
 
         if board.has_coherent_io():
             self._setup_io_cache(board)
