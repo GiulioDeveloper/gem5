@@ -102,11 +102,48 @@ class BTBSetAssociative : public BTBIndexingPolicy
     std::vector<ReplaceableEntry*>
     getPossibleEntries(const KeyType &key) const override
     {
+        return possibleEntries(key);
+    }
+
+    const std::vector<ReplaceableEntry *> *
+    possibleEntriesInPlace(const KeyType &key) const override
+    {
+        return &possibleEntries(key);
+    }
+
+    /**
+     * The same entries as getPossibleEntries(), in the same order, without
+     * copying them.
+     */
+    const std::vector<ReplaceableEntry *> &
+    possibleEntries(const KeyType &key) const
+    {
         auto set_idx = extractSet(key);
 
         assert(set_idx < sets.size());
 
         return sets[set_idx];
+    }
+
+    /** The set an address maps to (the index of possibleEntries()). */
+    uint32_t
+    setIndex(const KeyType &key) const
+    {
+        return extractSet(key);
+    }
+
+    /** The number of ways per set. */
+    unsigned
+    getAssoc() const
+    {
+        return assoc;
+    }
+
+    /** The mask applied to tags; its width is the tag_bits parameter. */
+    uint64_t
+    getTagMask() const
+    {
+        return tagMask;
     }
 
     /**
@@ -151,7 +188,11 @@ class BTBEntry : public ReplaceableEntry
 
     /** Default constructor */
     BTBEntry(TagExtractor ext)
-        : inst(nullptr), extractTag(ext), valid(false), tag({MaxAddr, -1})
+        : inst(nullptr),
+          extractTag(ext),
+          valid(false),
+          tag({MaxAddr, -1}),
+          branchPC(0)
     {}
 
     /** Update the target and instruction in the BTB entry.
@@ -176,6 +217,16 @@ class BTBEntry : public ReplaceableEntry
     }
 
     /**
+     * Same as match(), for a tag already computed from the address by the
+     * indexing policy's extractTag().
+     */
+    bool
+    matchTag(Addr tag_address, ThreadID tid) const
+    {
+        return isValid() && (tag.address == tag_address) && (tag.tid == tid);
+    }
+
+    /**
      * Insert the block by assigning it a tag and marking it valid. Touches
      * block if it hadn't been touched previously.
      */
@@ -184,6 +235,7 @@ class BTBEntry : public ReplaceableEntry
     {
         setValid();
         setTag({extractTag(key.address), key.tid});
+        branchPC = key.address;
     }
 
     /** Copy constructor */
@@ -193,6 +245,7 @@ class BTBEntry : public ReplaceableEntry
         tag        = other.tag;
         inst       = other.inst;
         extractTag = other.extractTag;
+        branchPC = other.branchPC;
         set(target, other.target);
     }
 
@@ -203,6 +256,7 @@ class BTBEntry : public ReplaceableEntry
         tag        = other.tag;
         inst       = other.inst;
         extractTag = other.extractTag;
+        branchPC = other.branchPC;
         set(target, other.target);
 
         return *this;
@@ -231,6 +285,13 @@ class BTBEntry : public ReplaceableEntry
 
     /** Pointer to the static branch inst at this address */
     StaticInstPtr inst;
+
+    /** Get the entry's branch PC. */
+    Addr
+    getBranchPC() const
+    {
+        return branchPC;
+    }
 
     std::string
     print() const override
@@ -266,6 +327,9 @@ class BTBEntry : public ReplaceableEntry
 
     /** The entry's tag. */
     KeyType tag;
+
+    /** The branch PC used to index the entry. */
+    Addr branchPC;
 };
 
 } // namespace gem5::branch_prediction

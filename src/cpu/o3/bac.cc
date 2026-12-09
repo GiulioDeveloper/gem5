@@ -40,21 +40,32 @@
 #include <algorithm>
 
 #include "arch/generic/pcstate.hh"
+#include "base/logging.hh"
+#include "base/stats/group.hh"
+#include "base/stats/info.hh"
+#include "base/stats/units.hh"
 #include "base/trace.hh"
+#include "base/types.hh"
 #include "cpu/inst_seq.hh"
+#include "cpu/o3/comm.hh"
+#include "cpu/o3/cpu.hh"
 #include "cpu/o3/dyn_inst.hh"
+#include "cpu/o3/dyn_inst_ptr.hh"
 #include "cpu/o3/ftq.hh"
 #include "cpu/o3/limits.hh"
 #include "cpu/o3/vp/base.hh"
+#include "cpu/pred/bpred_unit.hh"
+#include "cpu/pred/branch_type.hh"
+#include "cpu/static_inst_fwd.hh"
+#include "cpu/timebuf.hh"
 #include "debug/Activity.hh"
 #include "debug/BAC.hh"
 #include "debug/Branch.hh"
 #include "debug/Drain.hh"
 #include "debug/FTQ.hh"
 #include "debug/Fetch.hh"
-#include "debug/O3PipeView.hh"
+#include "enums/BranchType.hh"
 #include "params/BaseO3CPU.hh"
-#include "sim/full_system.hh"
 
 using namespace gem5::branch_prediction;
 
@@ -105,6 +116,7 @@ BAC::BAC(CPU *_cpu, const BaseO3CPUParams &params)
     for (int i = 0; i < MaxThreads; i++) {
         bacPC[i].reset(params.isa[0]->newPCState());
         stalls[i] = {false, false, false};
+        branchPredictRemaining[i] = Cycles(0);
     }
 }
 
@@ -219,6 +231,9 @@ BAC::drainStall(ThreadID tid)
     assert(cpu->isDraining());
     assert(!stalls[tid].drain);
     DPRINTF(Drain, "%i: Thread drained.\n", tid);
+    DPRINTF(BAC, "%i: Clearing remaining %i cycles of predictor latency.\n",
+            tid, branchPredictRemaining[tid]);
+    branchPredictRemaining[tid] = Cycles(0);
     stalls[tid].drain = true;
 }
 
@@ -395,6 +410,16 @@ BAC::checkSignalsAndUpdate(ThreadID tid)
         return true;
     }
 
+    if (branchPredictRemaining[tid] > Cycles(0)) {
+        DPRINTF(BAC,
+                "[tid:%i] Stalling for Branch Predictor for %i more cycles.\n",
+                tid, branchPredictRemaining[tid]);
+        --branchPredictRemaining[tid];
+        stalls[tid].bpu = true;
+    } else {
+        stalls[tid].bpu = false;
+    }
+
     if (checkStall(tid)) {
         bacStatus[tid] = Blocked;
         return true;
@@ -500,6 +525,10 @@ BAC::squash(const PCStateBase &new_pc, ThreadID tid)
 
     // Then squash all fetch targets
     ftq->squash(tid);
+
+    // Also clear BPU stall cycles
+    branchPredictRemaining[tid] = Cycles(0);
+    stalls[tid].bpu = false;
 }
 
 void
@@ -564,7 +593,7 @@ BAC::newFetchTarget(ThreadID tid, const PCStateBase &start_pc)
     return ft;
 }
 
-bool
+Prediction
 BAC::predict(ThreadID tid, const StaticInstPtr &inst, const FetchTargetPtr &ft,
              PCStateBase &pc)
 {
@@ -578,10 +607,11 @@ BAC::predict(ThreadID tid, const StaticInstPtr &inst, const FetchTargetPtr &ft,
      * main history of the BPU and insert these missing histories.
      */
     assert(ft->bpuHistory == nullptr);
-    bool taken = bpu->predict(inst, ft->ftNum(), pc, tid, ft->bpuHistory);
+
+    Prediction pred = bpu->predict(inst, ft->ftNum(), pc, tid, ft->bpuHistory);
 
     DPRINTF(Branch, "[tid:%i, ftn:%llu] History added.\n", tid, ft->ftNum());
-    return taken;
+    return pred;
 }
 
 void
@@ -631,8 +661,8 @@ BAC::generateFetchTargets(ThreadID tid, bool &status_change)
         FetchTargetPtr curFT = newFetchTarget(tid, cur_pc);
         num_ft++;
 
-        bool branch_found = false;
         bool predict_taken = false;
+        StaticInstPtr staticInst = nullptr;
 
         // Scan through the instruction stream and search for branches.
         // The BTB contains only branches where taken at least once.
@@ -640,45 +670,30 @@ BAC::generateFetchTargets(ThreadID tid, bool &status_change)
         // stream or the maximum search width per cycle was reached.
         // In the first case make the branch prediction and in the later
         // advance the PC to start the search at the following address.
-        while (true) {
-
-            // Check if the current search address can be found in the BTB
-            // indicating the end of the branch.
-            branch_found = bpu->BTBValid(tid, search_addr);
-
-            // If its a branch stop searching
-            if (branch_found) {
-                break;
-            }
-
-            // If its not a branch check if the maximum search width is
-            // reached. If yes stop searching.
-            if ((search_addr - start_addr) >= fetchTargetWidth) {
-                break;
-            }
-
-            // Continue searching.
-            search_addr += minInstSize;
-        }
+        // As the current BPU implementation requires the static
+        // instruction, the search also returns it from the BTB.
+        bool branch_found =
+            bpu->BTBFindFirstBranch(tid, start_addr, fetchTargetWidth,
+                                    minInstSize, search_addr, staticInst);
 
         // Update the current PC to point to the last instruction
         // in the fetch target
         cur_pc.set(search_addr);
 
         // Make a copy of the current PC since the BPU will update it.
-        std::unique_ptr<PCStateBase> next_pc(cur_pc.clone());
-        StaticInstPtr staticInst = nullptr;
+        // The copy lives in a reused per-thread object rather than a heap
+        // clone per fetch target; set() copies every field of the PC.
+        std::unique_ptr<PCStateBase> &next_pc = nextFTPC[tid];
+        set(next_pc, cur_pc);
 
         if (branch_found) {
-            // Branch found in instruction stream. As the current
-            // BPU implementation required the static instruction we need to
-            // look it up from the BTB.
-            staticInst = bpu->BTBGetInst(tid, cur_pc.instAddr());
             assert(staticInst);
 
             // Now make the actual prediction. Note the BPU will advance
             // the PC to the next instruction.
-            predict_taken = predict(tid, staticInst, curFT, *next_pc);
+            Prediction pred = predict(tid, staticInst, curFT, *next_pc);
+            predict_taken = pred.taken;
+            branchPredictRemaining[tid] = Cycles(pred.latency);
 
             DPRINTF(BAC,
                     "[tid:%i, ftn:%llu] Branch found at PC %#x "
@@ -755,6 +770,10 @@ BAC::generateFetchTargets(ThreadID tid, bool &status_change)
             DPRINTF(BAC, "FTQ full\n");
             bacStatus[tid] = FTQFull;
             status_change = true;
+            break;
+        }
+
+        if (branchPredictRemaining[tid] != 0) {
             break;
         }
     }
@@ -873,11 +892,10 @@ BAC::updatePreDecode(ThreadID tid, const InstSeqNum seqNum,
 
         hist =
             new BPredUnit::PredictorHistory(tid, seqNum, pc.instAddr(), inst);
-        bpu->branchPlaceholder(tid, pc.instAddr(), inst->isUncondCtrl(),
-                               hist->bpHistory);
+        bpu->branchPlaceholder(tid, pc.instAddr(), inst->isUncondCtrl(), hist);
         bpu->notifyBTBMiss(hist);
 
-        set(hist->target, std::unique_ptr<PCStateBase>(pc.clone()));
+        set(hist->target, pc);
         inst->advancePC(*hist->target);
     }
 
@@ -934,8 +952,11 @@ BAC::updatePC(const DynInstPtr &inst, PCStateBase &fetch_pc,
         } else {
             // With a coupled front-end we need to make the branch prediction
             // here.
-            predict_taken =
+            //
+            // Latency is ignored in coupled mode
+            Prediction pred =
                 bpu->predict(inst->staticInst, inst->seqNum, fetch_pc, tid);
+            predict_taken = pred.taken;
         }
 
         DPRINTF(BAC,

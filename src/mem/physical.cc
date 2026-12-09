@@ -51,7 +51,6 @@
 #include <cstring>
 #include <iostream>
 #include <string>
-#include <vector>
 
 #include "base/intmath.hh"
 #include "base/trace.hh"
@@ -79,14 +78,19 @@ namespace gem5
 namespace memory
 {
 
-PhysicalMemory::PhysicalMemory(const std::string& _name,
-                               const std::vector<AbstractMemory*>& _memories,
+PhysicalMemory::PhysicalMemory(const std::string &_name,
+                               const std::vector<AbstractMemory *> &_memories,
                                bool mmap_using_noreserve,
-                               const std::string& shared_backstore,
-                               bool auto_unlink_shared_backstore) :
-    _name(_name), size(0), mmapUsingNoReserve(mmap_using_noreserve),
-    sharedBackstore(shared_backstore), sharedBackstoreSize(0),
-    pageSize(sysconf(_SC_PAGE_SIZE))
+                               const std::string &shared_backstore,
+                               bool auto_unlink_shared_backstore,
+                               bool is_sparse_restore)
+    : _name(_name),
+      size(0),
+      mmapUsingNoReserve(mmap_using_noreserve),
+      sharedBackstore(shared_backstore),
+      sharedBackstoreSize(0),
+      pageSize(sysconf(_SC_PAGE_SIZE)),
+      isSparseRestore(is_sparse_restore)
 {
     // Register cleanup callback if requested.
     if (auto_unlink_shared_backstore && !sharedBackstore.empty()) {
@@ -111,6 +115,11 @@ PhysicalMemory::PhysicalMemory(const std::string& _name,
             fatal_if(addrMap.insert(m->getAddrRange(), m) == addrMap.end(),
                      "Memory address range for %s is overlapping\n",
                      m->name());
+
+            const auto &sub_ranges = m->getAddrRange().subRanges();
+            panic_if(sub_ranges.empty(), "Memory range has no subranges\n");
+            validAddrMap.insert(validAddrMap.end(), sub_ranges.begin(),
+                                sub_ranges.end());
         } else {
             // this type of memory is used e.g. as reference memory by
             // Ruby, and they also needs a backing store, but should
@@ -142,40 +151,43 @@ PhysicalMemory::PhysicalMemory(const std::string& _name,
     for (const auto& r : addrMap) {
         // simply skip past all memories that are null and hence do
         // not need any backing store
-        if (!r.second->isNull()) {
-            // if the range is interleaved then save it for now
-            if (r.first.interleaved()) {
-                // if we already got interleaved ranges that are not
-                // part of the same range, then first do a merge
-                // before we add the new one
-                if (!intlv_ranges.empty() &&
-                    !intlv_ranges.back().mergesWith(r.first)) {
-                    AddrRange merged_range(intlv_ranges);
+        if (r.second->isNull()) {
+            continue;
+        }
 
-                    AbstractMemory *f = curr_memories.front();
-                    for (const auto& c : curr_memories)
-                        if (f->isConfReported() != c->isConfReported() ||
-                            f->isInAddrMap() != c->isInAddrMap() ||
-                            f->isKvmMap() != c->isKvmMap())
-                            fatal("Inconsistent flags in an interleaved "
-                                  "range\n");
+        // if the range is interleaved then save it for now
+        if (r.first.interleaved()) {
+            // if we already got interleaved ranges that are not
+            // part of the same range, then first do a merge
+            // before we add the new one
+            if (!intlv_ranges.empty() &&
+                !intlv_ranges.back().mergesWith(r.first)) {
+                AddrRange merged_range(intlv_ranges);
 
-                    createBackingStore(merged_range, curr_memories,
-                                       f->isConfReported(), f->isInAddrMap(),
-                                       f->isKvmMap());
-
-                    intlv_ranges.clear();
-                    curr_memories.clear();
+                AbstractMemory *f = curr_memories.front();
+                for (const auto &c : curr_memories) {
+                    if (f->isConfReported() != c->isConfReported() ||
+                        f->isInAddrMap() != c->isInAddrMap() ||
+                        f->isKvmMap() != c->isKvmMap()) {
+                        fatal("Inconsistent flags in an interleaved "
+                              "range\n");
+                    }
                 }
-                intlv_ranges.push_back(r.first);
-                curr_memories.push_back(r.second);
-            } else {
-                std::vector<AbstractMemory*> single_memory{r.second};
-                createBackingStore(r.first, single_memory,
-                                   r.second->isConfReported(),
-                                   r.second->isInAddrMap(),
-                                   r.second->isKvmMap());
+
+                createBackingStore(merged_range, curr_memories,
+                                   f->isConfReported(), f->isInAddrMap(),
+                                   f->isKvmMap());
+
+                intlv_ranges.clear();
+                curr_memories.clear();
             }
+            intlv_ranges.push_back(r.first);
+            curr_memories.push_back(r.second);
+        } else {
+            std::vector<AbstractMemory *> single_memory{r.second};
+            createBackingStore(r.first, single_memory,
+                               r.second->isConfReported(),
+                               r.second->isInAddrMap(), r.second->isKvmMap());
         }
     }
 
@@ -196,16 +208,45 @@ PhysicalMemory::PhysicalMemory(const std::string& _name,
                            f->isConfReported(), f->isInAddrMap(),
                            f->isKvmMap());
     }
+
+    warn_if(validAddrMap.empty(),
+            "No valid address ranges found in physical memory\n");
+
+    // Clean up the valid address map
+    // 1. Sort: Pairs are compared by 'first', then 'second'
+    std::sort(validAddrMap.begin(), validAddrMap.end());
+    // 2. Unique: Move consecutive identical duplicates to the end
+    auto last = std::unique(validAddrMap.begin(), validAddrMap.end());
+    // 3. Erase: Shrink the vector to remove the "garbage" at the end
+    validAddrMap.erase(last, validAddrMap.end());
+
+    if (debug::AddrRanges) {
+        for (const auto &r : validAddrMap) {
+            DPRINTF(AddrRanges, "Valid address range: %#x - %#x\n", r.first,
+                    r.second);
+        }
+    }
 }
 
 void
 PhysicalMemory::createBackingStore(
-        AddrRange range, const std::vector<AbstractMemory*>& _memories,
-        bool conf_table_reported, bool in_addr_map, bool kvm_map)
+    AddrRange range, const std::vector<AbstractMemory *> &_memories,
+    bool conf_table_reported, bool in_addr_map, bool kvm_map)
 {
+    if (range.isSparse()) {
+        // If it's sparse, then create a separate backing store for each
+        // subrange. We assume that by this point the subranges are not
+        // interleaved.
+        for (auto const &r : range.subRanges()) {
+            createBackingStore(AddrRange(r.first, r.second), _memories,
+                               conf_table_reported, in_addr_map, kvm_map);
+        }
+        return;
+    }
+
     panic_if(range.interleaved(),
              "Cannot create backing store for interleaved range %s\n",
-              range.to_string());
+             range.to_string());
 
     // perform the actual mmap
     DPRINTF(AddrRanges, "Creating backing store for range %s with size %d\n",
@@ -259,9 +300,8 @@ PhysicalMemory::createBackingStore(
 
     // point the memories to their backing store
     for (const auto& m : _memories) {
-        DPRINTF(AddrRanges, "Mapping memory %s to backing store\n",
-                m->name());
-        m->setBackingStore(pmem);
+        DPRINTF(AddrRanges, "Mapping memory %s to backing store\n", m->name());
+        m->setBackingStore(pmem, range);
     }
 }
 
@@ -275,7 +315,18 @@ PhysicalMemory::~PhysicalMemory()
 bool
 PhysicalMemory::isMemAddr(Addr addr) const
 {
-    return addrMap.contains(addr) != addrMap.end();
+    // This is a hot function. Instead of doing anything fancy, since we always
+    // have few ranges, we have simple linear scan of the non-interleaved
+    // address ranges.
+    for (const auto &range : validAddrMap) {
+        if (addr >= range.first && addr < range.second) {
+            return true;
+        }
+        if (addr < range.first) {
+            return false;
+        }
+    }
+    return false;
 }
 
 AddrRangeList
@@ -465,60 +516,78 @@ PhysicalMemory::unserializeStore(CheckpointIn &cp)
         fatal("Memory range size has changed! Saw %lld, expected %lld\n",
               range_size, range.size());
 
-    // Sparse restore: only materialize what the checkpoint actually contains.
-    //
-    // The backing store is a fresh mapping that already reads as zero
-    // (MAP_ANON|MAP_PRIVATE, or a freshly ftruncate'd shm) whose pages have not
-    // been faulted in yet. Decompressing straight into it writes every byte of
-    // the range, so a restore's RSS ends up equal to mem_size regardless of how
-    // little the guest used -- a 16GiB checkpoint cost ~16.9GB RSS even though
-    // the guest had only ever touched ~2.4GiB. That caps how many restores fit
-    // in RAM and inflates the memory a cluster job must request.
-    //
-    // Instead, inflate into a staging buffer and only write chunks that carry
-    // data. All-zero chunks are dropped with MADV_DONTNEED, which restores
-    // zero-fill-on-demand on an anonymous mapping, so the resulting memory image
-    // is byte-identical while RSS becomes the checkpoint's real footprint.
-    std::vector<uint8_t> chunk_buf(chunk_size);
     uint64_t curr_size = 0;
     uint32_t bytes_read;
-    while (curr_size < range.size()) {
-        bytes_read = gzread(compressed_mem, chunk_buf.data(), chunk_size);
-        if (bytes_read == 0)
-            break;
+    if (isSparseRestore) {
+        // Sparse restore: only materialize what the checkpoint actually
+        // contains.
+        //
+        // Decompressing straight into the backing store writes every byte
+        // of the range, so a restore's RSS ends up equal to mem_size
+        // regardless of how little the guest used -- a 16GiB checkpoint
+        // cost ~16.9GB RSS even though the guest had only ever touched
+        // ~2.4GiB. That caps how many restores fit in RAM and inflates the
+        // memory a cluster job must request.
+        //
+        // Instead, inflate into a staging buffer and only write chunks that
+        // carry data. All-zero chunks are not skipped blindly: they are
+        // made to read as zero without faulting pages in, so the restored
+        // image is byte-identical to a full restore even if the store was
+        // not pristine (e.g. a reused shared backstore).
+        static_assert(chunk_size >= 4096 && (chunk_size % 4096 == 0),
+                      "chunk_size must be a multiple of the 4KB page size");
+        static_assert(
+            chunk_size <= 65536,
+            "chunk_size too large, smaller chunks improve sparse efficiency");
 
-        const bool has_data =
-            std::any_of(chunk_buf.begin(), chunk_buf.begin() + bytes_read,
-                        [](uint8_t b) { return b != 0; });
+        uint8_t buffer[chunk_size];
+        uint8_t zeros[chunk_size] = {0};
+        while (curr_size < range.size()) {
+            bytes_read = gzread(compressed_mem, buffer, chunk_size);
+            if (bytes_read == 0) {
+                break;
+            }
 
-        if (has_data) {
-            std::memcpy(pmem, chunk_buf.data(), bytes_read);
-        } else if (sharedBackstore.empty()) {
-            // Anonymous mapping: drop whole pages (they read back as zero) and
-            // zero any unaligned edges explicitly, so this stays exact even if
-            // the store was not pristine.
-            uint8_t *s = pmem;
-            uint8_t *e = pmem + bytes_read;
-            uint8_t *as = (uint8_t *)roundUp((uintptr_t)s, pageSize);
-            uint8_t *ae = (uint8_t *)roundDown((uintptr_t)e, pageSize);
-            if (as > e)
-                as = e;
-            if (ae < as)
-                ae = as;
-            if (as > s)
-                std::memset(s, 0, as - s);
-            if (ae > as)
-                madvise(as, ae - as, MADV_DONTNEED);
-            if (e > ae)
-                std::memset(ae, 0, e - ae);
-        } else {
-            // Shared backstore: MADV_DONTNEED would re-read the file rather
-            // than guarantee zero, so write the zeros explicitly.
-            std::memset(pmem, 0, bytes_read);
+            bool all_zero = (memcmp(buffer, zeros, bytes_read) == 0);
+
+            if (!all_zero) {
+                memcpy(pmem, buffer, bytes_read);
+            } else if (sharedBackstore.empty()) {
+                // Anonymous mapping: drop whole pages with MADV_DONTNEED
+                // (they read back as zero-fill-on-demand) and zero any
+                // unaligned edges explicitly.
+                uint8_t *s = pmem;
+                uint8_t *e = pmem + bytes_read;
+                uint8_t *as = (uint8_t *)roundUp((uintptr_t)s, pageSize);
+                uint8_t *ae = (uint8_t *)roundDown((uintptr_t)e, pageSize);
+                if (as > e)
+                    as = e;
+                if (ae < as)
+                    ae = as;
+                if (as > s)
+                    std::memset(s, 0, as - s);
+                if (ae > as)
+                    madvise(as, ae - as, MADV_DONTNEED);
+                if (e > ae)
+                    std::memset(ae, 0, e - ae);
+            } else {
+                // Shared backstore: MADV_DONTNEED would re-read the file
+                // rather than guarantee zero, so write the zeros explicitly.
+                std::memset(pmem, 0, bytes_read);
+            }
+
+            curr_size += bytes_read;
+            pmem += bytes_read;
         }
-
-        curr_size += bytes_read;
-        pmem += bytes_read;
+    } else {
+        while (curr_size < range.size()) {
+            bytes_read = gzread(compressed_mem, pmem, chunk_size);
+            if (bytes_read == 0) {
+                break;
+            }
+            curr_size += bytes_read;
+            pmem += bytes_read;
+        }
     }
 
     if (gzclose(compressed_mem))

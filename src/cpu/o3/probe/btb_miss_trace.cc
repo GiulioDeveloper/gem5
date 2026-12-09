@@ -5,7 +5,9 @@
 #include "cpu/o3/probe/btb_miss_trace.hh"
 
 #include "base/cprintf.hh"
+#include "base/logging.hh"
 #include "cpu/o3/dyn_inst.hh"
+#include "cpu/pred/multi_level_btb.hh"
 #include "sim/sim_exit.hh"
 
 namespace gem5
@@ -17,6 +19,12 @@ namespace o3
 BTBMissTrace::BTBMissTrace(const BTBMissTraceParams &params)
     : ProbeListenerObject(params), bpred(params.bpred), btb(params.btb)
 {
+    // The trace learns the BTB's contents from its "Update" and
+    // "Invalidate" probes, which MultiLevelBTB does not fire: every miss
+    // would look cold.
+    fatal_if(dynamic_cast<branch_prediction::MultiLevelBTB *>(btb),
+             "%s: the BTB miss trace does not support MultiLevelBTB.",
+             name());
     out = simout.create(params.file);
     std::ostream &os = *out->stream();
     // Ticks in full; addresses in hex without 0x, as the PC trace.
@@ -159,9 +167,13 @@ BTBMissTrace::btbUpdate(const BTB::UpdateProbeArg &arg)
     // The entry held a branch if it is in entryPC: entries become valid
     // only through an update and invalid only through an invalidation.
     auto old = entryPC.find(arg.entry);
-    // Another address (including a tag alias) loses this entry. A
-    // duplicate of the same address being replaced is not an eviction.
-    if (old != entryPC.end() && old->second != arg.pc) {
+    // An update of the entry that already holds this address (a BTB hit)
+    // is not an insertion.
+    if (old != entryPC.end() && old->second == arg.pc) {
+        return;
+    }
+    // Another address (including a tag alias) loses this entry.
+    if (old != entryPC.end()) {
         AddrHistory &h = historyOf(arg.tid)[old->second];
         h.evictTick = now;
         h.evictor = arg.pc;

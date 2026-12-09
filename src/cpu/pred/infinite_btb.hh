@@ -41,8 +41,9 @@ class InfiniteBTB : public BranchTargetBuffer
     void setThreadContext(ThreadID tid, ThreadContext *tc) override;
 
     bool valid(ThreadID tid, Addr instPC) override;
-    const PCStateBase *lookup(ThreadID tid, Addr instPC,
-                              BranchType type = BranchType::NoBranch) override;
+    const BTBLookupResult
+    lookup(ThreadID tid, Addr instPC,
+           BranchType type = BranchType::NoBranch) override;
     const StaticInstPtr getInst(ThreadID tid, Addr instPC) override;
     void update(ThreadID tid, Addr instPC, const PCStateBase &target_pc,
                 BranchType type = BranchType::NoBranch,

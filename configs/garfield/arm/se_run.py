@@ -125,7 +125,7 @@ cores = [
     BaseCPUCore(neoverse_v2.NeoverseV2(), isa=ISA.ARM)
     for _ in range(args.num_cores)
 ]
-processor = BaseCPUProcessor(cores=cores)
+processor = BaseCPUProcessor(cores=cores, clk_freq=args.clk_freq)
 for core in processor.get_cores():
     cpu = core.core
     sim_opts.apply_core_knobs(cpu, args)

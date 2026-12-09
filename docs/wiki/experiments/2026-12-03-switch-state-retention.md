@@ -1,7 +1,7 @@
 ---
 type: experiment
 status: draft
-updated: 2026-12-08
+updated: 2026-12-09
 sources:
   - runs/sweep/20261127-1529-fe8-l1i1-trace
   - "[[2026-12-01-switch-causes]]"
@@ -28,6 +28,13 @@ mechanisms. A first look at existing data shows that returning threads are
 common and their slices short, and that a per-thread "private" model is the
 wrong counterfactual: it hides the constructive sharing of kernel code and
 of code shared between OpenCode's threads.
+
+> [!conflict] BTB results here predate the BTB duplicate fix
+> The BTB miss figures on this page (from [[btb-miss-trace]]) were
+> measured before the v26 merge (2026-12-09), when `SimpleBTB` could hold
+> duplicate entries ([[btb#Facts about gem5's BTB that matter]]). The miss
+> rate and the share of misses on branches seen before are likely
+> inflated. Not remeasured yet.
 
 ## Question
 

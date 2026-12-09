@@ -757,7 +757,7 @@ Commit::checkForwardProgress()
             // ROB-head deadlock: the head is the oldest uncommitted inst.
             const DynInstPtr &head = rob->readHeadInst(tid);
             dumpRobHeadDeadlock(tid, head);
-            exitSimLoopNow(
+            exitSimulationLoopClassicNow(
                 csprintf("O3 ROB-head deadlock (cpu=%s tid=%d sn=%llu)",
                          cpu->name(), tid, head->seqNum),
                 1);
@@ -1248,6 +1248,9 @@ Commit::commitInsts()
 
                 // Updates misc. registers.
                 head_inst->updateMiscRegs();
+                if (head_inst->numDestRegs(MiscRegClass)) {
+                    iewStage->wakeCommittedMiscRegDependents(head_inst);
+                }
 
                 // Check instruction execution if it successfully commits and
                 // is not carrying a fault.

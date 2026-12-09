@@ -102,18 +102,18 @@ InfiniteBTB::valid(ThreadID tid, Addr instPC)
     return findEntry(tid, instPC) != nullptr;
 }
 
-const PCStateBase *
+const BTBLookupResult
 InfiniteBTB::lookup(ThreadID tid, Addr instPC, BranchType type)
 {
     stats.lookups[type]++;
 
     Entry *entry = findEntry(tid, instPC);
     if (entry) {
-        return entry->target.get();
+        return BTBLookupResult(entry->target.get(), latency);
     }
 
     stats.misses[type]++;
-    return nullptr;
+    return BTBLookupResult();
 }
 
 const StaticInstPtr

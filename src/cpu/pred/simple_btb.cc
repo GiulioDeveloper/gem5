@@ -52,11 +52,18 @@ namespace gem5::branch_prediction
 
 SimpleBTB::SimpleBTB(const SimpleBTBParams &p)
     : BranchTargetBuffer(p),
-      btb("simpleBTB", p.numEntries, p.associativity,
-          p.btbReplPolicy, p.btbIndexingPolicy,
-          BTBEntry(genTagExtractor(p.btbIndexingPolicy)))
+      btb("simpleBTB", p.numEntries, p.associativity, p.btbReplPolicy,
+          p.btbIndexingPolicy, BTBEntry(genTagExtractor(p.btbIndexingPolicy))),
+      setAssocIndexing(
+          dynamic_cast<const BTBSetAssociative *>(p.btbIndexingPolicy))
 {
     DPRINTF(BTB, "BTB: Creating BTB object.\n");
+
+    if (setAssocIndexing &&
+        setAssocIndexing->getTagMask() < (uint64_t(1) << 47)) {
+        mirrorAssoc = setAssocIndexing->getAssoc();
+        tagMirror.assign(p.numEntries, 0);
+    }
 
     if (!isPowerOf2(p.numEntries / p.associativity)) {
         fatal("BTB sets is not a power of 2!");
@@ -67,29 +74,61 @@ void
 SimpleBTB::memInvalidate()
 {
     btb.clear();
+    std::fill(tagMirror.begin(), tagMirror.end(), 0);
     if (ppInvalidate) {
         ppInvalidate->notify(curTick());
     }
 }
 
 BTBEntry *
+SimpleBTB::probe(Addr instPC, ThreadID tid) const
+{
+    if (!setAssocIndexing) {
+        return btb.findEntry({instPC, tid});
+    }
+
+    if (!tagMirror.empty()) {
+        // A slot equals the wanted key exactly when its entry is valid and
+        // holds this tag and thread, i.e. when matchTag() would be true.
+        const uint32_t set = setAssocIndexing->setIndex({instPC, tid});
+        const uint64_t want =
+            mirrorKey(setAssocIndexing->extractTag(instPC), tid);
+        const uint64_t *slot = &tagMirror[set * mirrorAssoc];
+        for (unsigned way = 0; way < mirrorAssoc; ++way) {
+            if (slot[way] == want) {
+                return static_cast<BTBEntry *>(
+                    setAssocIndexing->getEntry(set, way));
+            }
+        }
+        return nullptr;
+    }
+
+    const Addr tag = setAssocIndexing->extractTag(instPC);
+    for (auto *candidate : setAssocIndexing->possibleEntries({instPC, tid})) {
+        auto *entry = static_cast<BTBEntry *>(candidate);
+        if (entry->matchTag(tag, tid)) {
+            return entry;
+        }
+    }
+    return nullptr;
+}
+
+BTBEntry *
 SimpleBTB::findEntry(Addr instPC, ThreadID tid)
 {
-    return btb.findEntry({instPC, tid});
+    return probe(instPC, tid);
 }
 
 bool
 SimpleBTB::valid(ThreadID tid, Addr instPC)
 {
-    BTBEntry *entry = btb.findEntry({instPC, tid});
-
-    return entry != nullptr;
+    return probe(instPC, tid) != nullptr;
 }
 
 // @todo Create some sort of return struct that has both whether or not the
 // address is valid, and also the address.  For now will just use addr = 0 to
 // represent invalid entry.
-const PCStateBase *
+const BTBLookupResult
 SimpleBTB::lookup(ThreadID tid, Addr instPC, BranchType type)
 {
     stats.lookups[type]++;
@@ -97,17 +136,34 @@ SimpleBTB::lookup(ThreadID tid, Addr instPC, BranchType type)
     BTBEntry *entry = btb.accessEntry({instPC, tid});
 
     if (entry) {
-        return entry->target.get();
+        return BTBLookupResult(entry->target.get(), latency);
     }
 
     stats.misses[type]++;
-    return nullptr;
+    return BTBLookupResult();
+}
+
+bool
+SimpleBTB::findFirstBranch(ThreadID tid, Addr start, Addr width, Addr step,
+                           Addr &addr, StaticInstPtr &inst)
+{
+    // Same addresses and result as the base class's valid()/getInst()
+    // loop, with one probe per address and no virtual call per step.
+    for (addr = start;; addr += step) {
+        if (BTBEntry *entry = probe(addr, tid)) {
+            inst = entry->inst;
+            return true;
+        }
+        if (addr - start >= width) {
+            return false;
+        }
+    }
 }
 
 const StaticInstPtr
 SimpleBTB::getInst(ThreadID tid, Addr instPC)
 {
-    BTBEntry *entry = btb.findEntry({instPC, tid});
+    BTBEntry *entry = probe(instPC, tid);
 
     if (entry) {
         return entry->inst;
@@ -123,25 +179,38 @@ SimpleBTB::update(ThreadID tid, Addr instPC,
 {
     stats.updates[type]++;
 
-    // findVictim() invalidates the victim it returns, so note first which
-    // entries of the set hold another branch: replacing one of those is
-    // a real eviction.
-    std::vector<BTBEntry *> others;
-    for (BTBEntry *entry : btb.getPossibleEntries({instPC, tid})) {
-        if (entry->isValid() && !entry->match({instPC, tid})) {
-            others.push_back(entry);
+    BTBEntry *entry = btb.findEntry({instPC, tid});
+    if (entry) {
+        btb.accessEntry(entry);
+    } else {
+        // The branch is not in its set, so replacing a valid entry evicts
+        // another branch. findVictim() invalidates the victim it returns:
+        // note the set's valid entries first. Only misses pay for this.
+        std::vector<BTBEntry *> valid;
+        for (BTBEntry *other : btb.getPossibleEntries({instPC, tid})) {
+            if (other->isValid()) {
+                valid.push_back(other);
+            }
+        }
+
+        // If non-existant make space
+        entry = btb.findVictim({instPC, tid});
+        if (std::find(valid.begin(), valid.end(), entry) != valid.end()) {
+            stats.evictions++;
+        }
+        btb.insertEntry({instPC, tid}, entry);
+
+        // Only a new insertion changes the slot's tag and thread; a hit
+        // keeps them, so its tagMirror word is already right.
+        if (!tagMirror.empty()) {
+            const auto key = entry->getTag();
+            tagMirror[entry->getSet() * mirrorAssoc + entry->getWay()] =
+                mirrorKey(key.address, key.tid);
         }
     }
 
-    BTBEntry *victim = btb.findVictim({instPC, tid});
-
-    if (std::find(others.begin(), others.end(), victim) != others.end()) {
-        stats.evictions++;
-    }
-
-    btb.insertEntry({instPC, tid}, victim);
-    victim->update(target, inst);
-    ppUpdate->notify({tid, instPC, victim});
+    entry->update(target, inst);
+    ppUpdate->notify({tid, instPC, entry});
 }
 
 

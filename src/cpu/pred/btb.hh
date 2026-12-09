@@ -58,6 +58,19 @@ class ThreadContext;
 namespace branch_prediction
 {
 
+struct BTBLookupResult
+{
+    /** The target of the branch */
+    const PCStateBase *target;
+    /** The latency of the lookup */
+    Cycles latency;
+
+    BTBLookupResult(const PCStateBase *_target = nullptr,
+                    Cycles _latency = Cycles(0))
+        : target(_target), latency(_latency)
+    {}
+};
+
 class BranchTargetBuffer : public ClockedObject
 {
   public:
@@ -95,10 +108,11 @@ class BranchTargetBuffer : public ClockedObject
      *  @param inst_PC The address of the branch to look up.
      *  @param type Optional type of the branch to look up.
      *  @return The target of the branch or nullptr if the branch is not
-     *          in the BTB.
+     *          in the BTB and the latency of the lookup.
      */
-    virtual const PCStateBase *lookup(ThreadID tid, Addr instPC,
-                            BranchType type = BranchType::NoBranch) = 0;
+    virtual const BTBLookupResult
+    lookup(ThreadID tid, Addr instPC,
+           BranchType type = BranchType::NoBranch) = 0;
 
     /** Looks up an address in the BTB and return the instruction
      * information if existant. Does not update statistics.
@@ -107,6 +121,34 @@ class BranchTargetBuffer : public ClockedObject
      */
     virtual const StaticInstPtr getInst(ThreadID tid, Addr instPC) = 0;
 
+    /**
+     * Find the first branch the BTB holds among the instruction addresses
+     * start, start + step, start + 2 * step, ..., scanning up to and
+     * including the first address at least width bytes past start. This
+     * is the decoupled front end's per-fetch-target search.
+     *
+     * The default does what valid() and getInst() do, address by address;
+     * like them, it updates no replacement state and no stats.
+     *
+     * @param addr Set to the branch's address if one is found, else to
+     *        the last address scanned.
+     * @param inst Set to the branch's static instruction if one is found.
+     * @return Whether a branch was found.
+     */
+    virtual bool
+    findFirstBranch(ThreadID tid, Addr start, Addr width, Addr step,
+                    Addr &addr, StaticInstPtr &inst)
+    {
+        for (addr = start;; addr += step) {
+            if (valid(tid, addr)) {
+                inst = getInst(tid, addr);
+                return true;
+            }
+            if (addr - start >= width) {
+                return false;
+            }
+        }
+    }
 
     /** Updates the BTB with the target of a branch.
      *  @param inst_pc The address of the branch being updated.
@@ -128,6 +170,9 @@ class BranchTargetBuffer : public ClockedObject
   protected:
     /** Number of the threads for which the branch history is maintained. */
     const unsigned numThreads;
+
+    /** Latency of BTB-lookup in cycles */
+    const Cycles latency;
 
     /** "Update": an entry was written. "Invalidate": all entries were
      *  removed (memInvalidate()); the payload is the tick. */

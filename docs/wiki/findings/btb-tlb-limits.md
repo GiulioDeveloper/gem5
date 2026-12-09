@@ -1,7 +1,7 @@
 ---
 type: finding
 status: current
-updated: 2026-10-25
+updated: 2026-12-09
 sources:
   - "[[2026-10-16-btb-tlb-limit-study]]"
   - "[[2026-10-23-rubocop-15g-cache-btb-tlb]]"
@@ -15,6 +15,13 @@ tags: [btb, tlb, limit-study, front-end]
 > change as new runs arrive. Check the evidence and its caveats before
 > relying on this; challenge it when new data disagrees
 > ([[SCHEMA#Findings are provisional]]).
+
+> [!conflict] Measured against a BTB with duplicate entries
+> The finite baseline here was gem5's `SimpleBTB` before upstream's fix
+> #3044, merged into this fork on 2026-12-09: target updates could
+> duplicate a branch and push out others ([[btb#Facts about gem5's BTB
+> that matter]]). The inf-BTB gain is therefore likely overstated. Rerun
+> the limit study on the merged code before relying on the BTB columns.
 
 **Claim:** with an unbounded, ASID-separated BTB the median agentic window
 gains +3.1% IPC; with an effectively perfect L2 TLB +3.1%; with both

@@ -1517,3 +1517,50 @@ the method (probe points, listener, join, classes, page), its checks, the
 first suite results, and what other BTB designs and upstream merges imply.
 For it, [[btb-miss-trace]] gains "Other BTBs and upstream merges".
 Registered in [[publish]].
+
+## [2026-12-09] ingest | Upstream rbdev's perf-opt build recipe
+Merging upstream `rbdev` (rahulbera/gem5, at `618a307ad2`: gem5 v26.0 plus
+the perf-opt changes) into `gfdev`. Upstream documents its faster build
+recipe (`gem5.fast` with LTO, tcmalloc and a memset flag, plus PGO; 1.55×
+and 1.83× the speed of `gem5.opt` with identical stats, measured on SPEC)
+in its CLAUDE.md. The merge keeps our CLAUDE.md, so the recipe moves to
+[[building]], with a note that it is unchecked on this fork and that a
+study must not mix binaries. Its notes went to `docs/legacy-log/` and its
+campaign log stays in `docs/perf-opt/`.
+
+## [2026-12-09] fix | BTB duplicate fix arrives with upstream rbdev
+The `rbdev` merge (gem5 v26) brings upstream's fix #3044: `SimpleBTB` no
+longer duplicates a branch on a target update. Merged with our probe
+points and eviction count (counted on the miss path only) and with
+upstream's faster `tagMirror` lookup. `InfiniteBTB::lookup` returns v26's
+`BTBLookupResult`. The BTB miss trace ignores `Update` on an entry that
+already holds the branch, and refuses `MultiLevelBTB`. All BTB results so
+far used the duplicating BTB: conflict notes added to [[btb]],
+[[btb-miss-trace]], [[2026-12-03-switch-state-retention]] and
+[[btb-tlb-limits]]. Not remeasured yet.
+
+## [2026-12-09] fix | Top-down memory bins and the optional L3
+With `--enable-l3` (the L3 PR), a load that hits the L3 is at depth 2,
+so top-down's `extMemBound` counts L3 hits with DRAM. Conflict note on
+[[top-down-accounting]]; default runs (no L3) are unaffected. No code
+change yet.
+
+## [2026-12-09] experiment | Flags and summaries after the v26 merge
+User's request: run the perfect-cache and front-end flags on short
+windows and validate the summaries behind the comparison pages. Restoring
+the agentic checkpoints on v26 needed the `QEMU_Virt` platform ported to
+v26's PCI host and a new checkpoint upgrader, `cond-bpred-clocked`, next
+to upstream's `arm-sme2`; the local store is not upgraded yet (user to
+decide). 14 configurations on one 10M gin-2121 window against the first
+10M of their old sweeps: effects match where the guest schedule matches,
+the BTB duplicate fix cuts BTB-miss mispredicts by 14–17%, IPC rises
+5–8%, and the summaries equal the raw stats. New
+[[2026-12-09-v26-merge-check]]; [[checkpoints]], [[btb]] and [[index]]
+updated.
+
+## [2026-12-09] experiment | Every checkpoint restores after the v26 upgrade
+User's request: test all checkpoints before planning the next step.
+Upgraded copies of all 27 agentic and 26 SPEC checkpoints restore and run
+on the merged build, with the same KASLR slide, task snapshot and switch
+order as the 2026-11-18 sweep. Added to [[2026-12-09-v26-merge-check]]
+and [[checkpoints]].

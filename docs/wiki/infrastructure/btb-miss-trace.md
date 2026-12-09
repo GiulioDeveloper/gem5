@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-12-08
+updated: 2026-12-09
 sources:
   - src/cpu/o3/probe/btb_miss_trace.cc
   - src/cpu/pred/bpred_unit.cc
@@ -29,6 +29,14 @@ classifies every miss by where the branch was seen before: in this thread's
 slice, its previous slice, an earlier one, another thread, or never. That
 links BTB misses to the [[2026-12-03-switch-state-retention|switch
 footprint study]]. Changes no timing (no-perturbation check).
+
+> [!conflict] Results before 2026-12-09 come from the duplicating BTB
+> The results below (first look, suite) were measured before the v26
+> merge, when `SimpleBTB` could hold duplicates of a branch
+> ([[btb#Facts about gem5's BTB that matter]]). A duplicate takes a way
+> and pushes out another branch, which this trace records as an
+> eviction, so the "evicted" share and the miss rate are likely
+> inflated. Not remeasured yet.
 
 ## Running it
 
@@ -122,11 +130,19 @@ holds X, it held Y" as "X evicted Y". That is right for a one-level BTB
 with fixed slots, whatever its size, associativity or replacement policy.
 It is wrong for:
 - a multi-level BTB, where moving an entry between levels would look like
-  an eviction;
+  an eviction. gem5 v26's `MultiLevelBTB` fires neither `Update` nor
+  `Invalidate`, so the listener refuses it (`fatal`) rather than report
+  every miss as cold;
 - a BTB with several branches per entry (region or block based), where an
   entry handle no longer names one branch;
 - a BTB that drops entries other than by overwriting them (on a context
   switch or an ASID change): those removals are not seen.
+
+**`Update` on a hit:** since the v26 merge `SimpleBTB::update` refreshes
+the entry that already holds a branch instead of allocating another. It
+still fires `Update`; the listener ignores an update of an entry to the
+address it already holds, so `inserts` and `insert_tick` keep counting
+insertions only.
 
 **The fix when one comes:** an `Evict` probe point on the base class, where
 the BTB itself reports the branch it removed and why (replaced, moved to

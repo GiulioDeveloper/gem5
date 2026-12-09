@@ -1,7 +1,7 @@
 ---
 type: concept
 status: draft
-updated: 2026-12-02
+updated: 2026-12-09
 sources:
   - src/cpu/o3/tdm.cc
   - src/cpu/o3/rename.cc
@@ -102,7 +102,15 @@ latency in the bars.
 | `frontend` | `fetchLatency`, `fetchBandwidth`; `branchResteers` ⊂ `fetchLatency` | latency: bubbles in cycles where nothing reached rename. Resteers: those between the end of the refill and the first micro-op after a squash |
 | `badSpec` | `branchMispredicts`, `machineClears` | bad speculation split **by event count**: execute-time branch mispredicts vs memory-order violations; squashes from commit (traps, interrupts) have no event and fall in by proportion |
 | `backend` | `serializeBound`, `memoryBound`, `coreBound` | serialize: rename's `SerializeStall` cycles × width. The rest split by the share of `execStallCycles` (ROB not empty, ≤ 2 micro-ops issued) that are `loadStallCycles` (none issued, a load outstanding) or `storeStallCycles` (none issued, no load outstanding, SQ full) |
-| `memory` | `l1Bound`, `l2Bound`, `extMemBound`, `storeBound` | by the deepest outstanding load's cache-miss depth (`Request::getAccessDepth`). The V2 hierarchy has no L3, so `extMemBound` is DRAM |
+| `memory` | `l1Bound`, `l2Bound`, `extMemBound`, `storeBound` | by the deepest outstanding load's cache-miss depth (`Request::getAccessDepth`). Without an L3 (the default), `extMemBound` is DRAM |
+
+> [!conflict] `extMemBound` with `--enable-l3`
+> Written for the L1D/L2 hierarchy. The optional shared L3 (merged
+> 2026-12-07, [[neoverse-v2]]) adds a third cache level: a load that
+> misses the L2 and hits the L3 reaches depth 2, so `extMemBound` counts
+> L3 hits together with DRAM. Runs without `--enable-l3` are unaffected.
+> A top-down study with the L3 needs a depth ≥ 3 bin (`loadStallL3Miss`
+> in `tdm.cc`, and an `l3Bound` stat) to tell them apart. Not added yet.
 
 Idle cycles: rename charges them as front-end latency if it was running or
 idle (in the refill window: bad speculation); the back end charges them to

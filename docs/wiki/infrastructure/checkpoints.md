@@ -1,12 +1,13 @@
 ---
 type: howto
 status: current
-updated: 2026-10-21
+updated: 2026-12-09
 sources:
   - "[[raw/external/2026-10-21-agentic-checkpoints-README]]"
   - "[[legacy-log/agentic/task-tracing-guide]]"
   - configs/garfield/arm/virt_run.py
   - configs/garfield/arm/fs_run.py
+  - util/cpt_upgraders/cond-bpred-clocked.py
 tags: [checkpoints, restore, fs]
 ---
 
@@ -75,3 +76,27 @@ The checkpoints need this fork (the `QEMU_Virt` platform and the 16-bit
 ASID fix, commit 8d0dafc815); stock gem5 cannot restore them. Several
 mistakes restore "fine" and give wrong numbers:
 [[restore-silent-failures]].
+
+**Since the gem5 v26 merge (2026-12-09)** two more things are needed
+([[2026-12-09-v26-merge-check]]):
+- `QEMU_Virt` uses v26's PCI host calls (`internal_connect`,
+  `connect_upper_bus`, `connect_device`), like `VExpress_GEM5_Base`; the
+  old port helpers are gone. The bus moved into the host
+  (`pci_host.internal_bus`); the checkpoint's old `pci_bus` section, power
+  state only, is ignored.
+- The checkpoints must be upgraded with `util/cpt_upgrader.py`: `arm-sme2`
+  (SME2 state, for every Arm checkpoint) and `cond-bpred-clocked` (ours:
+  `ConditionalPredictor` became a `ClockedObject`, and agentic checkpoints
+  carry an empty section for it, which v26 refuses to restore). Without
+  the second, the restore stops with "Can't unserialize
+  '...conditionalBranchPred:currState'". The SPEC checkpoints have no
+  predictor sections and need only `arm-sme2`.
+
+> [!conflict] The local checkpoint store is not upgraded yet
+> As of 2026-12-09 the checkpoints in `/home/snapshots/gem5-ckpts` are
+> pre-v26: the merged build cannot restore the agentic ones until they
+> are upgraded. Pre-v26 binaries still restore upgraded checkpoints (gem5
+> only warns about tags it does not know). Upgraded copies of all 53
+> (27 agentic, 26 SPEC) restore to the same guest state as before
+> ([[2026-12-09-v26-merge-check]]): upgrading in place is enough, no
+> checkpoint needs regenerating.

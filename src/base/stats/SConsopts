@@ -47,19 +47,38 @@ with gem5_scons.Configure(main) as conf:
     # against, causing undefined-symbol link errors. Set GEM5_ENABLE_HDF5=1 to
     # restore auto-detection on a host with a consistent HDF5 installation.
     if os.environ.get('GEM5_ENABLE_HDF5'):
-        # This check respects the include/library path provided by pkg-config,
-        # and works even without a pkg-config configuration for hdf5 since some
-        # installations don't use pkg-config.
+        # Check if the HDF5 libraries can be found. This check respects the
+        # include path and library path provided by pkg-config. We perform
+        # this check even if there isn't a pkg-config configuration for hdf5
+        # since some installations don't use pkg-config.
         conf.env['CONF']['HAVE_HDF5'] = \
                 conf.CheckLibWithHeader('hdf5', 'hdf5.h', 'C',
                                         call='H5Fcreate("", 0, 0, 0);') and \
                 conf.CheckLibWithHeader('hdf5_cpp', 'H5Cpp.h', 'C++',
                                         call='H5::H5File("", 0);')
+        if conf.env['CONF']['HAVE_HDF5']:
+            conf.env['CONF']['HAVE_HDF5'] = conf.TryCompile(
+                """
+                #include <H5public.h>
+                #if !defined(H5_VERS_MAJOR)
+                #error HDF5 1.10 or newer is required
+                #elif H5_VERS_MAJOR < 1
+                #error HDF5 1.10 or newer is required
+                #elif H5_VERS_MAJOR == 1 && H5_VERS_MINOR < 10
+                #error HDF5 1.10 or newer is required
+                #endif
+                """,
+                extension=".cc",
+            )
     else:
         conf.env['CONF']['HAVE_HDF5'] = False
 
     if conf.env['CONF']['HAVE_HDF5']:
         conf.env.TagImplies('hdf5', 'gem5 lib')
     else:
-        warning("HDF5 support disabled "
-                "(set GEM5_ENABLE_HDF5=1 to re-enable auto-detection).")
+        if os.environ.get('GEM5_ENABLE_HDF5'):
+            warning("Couldn't find HDF5 1.10 or newer C++ libraries. "
+                    "Disabling HDF5 support.")
+        else:
+            warning("HDF5 support disabled "
+                    "(set GEM5_ENABLE_HDF5=1 to re-enable auto-detection).")

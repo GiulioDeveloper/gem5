@@ -1,11 +1,12 @@
 ---
 type: concept
 status: current
-updated: 2026-12-07
+updated: 2026-12-09
 sources:
   - "[[legacy-log/garfield/infinite-btb]]"
   - "[[legacy-log/research-log/agentic/2026-10-16-infinite-btb]]"
   - src/cpu/pred/simple_btb.cc
+  - "upstream gem5 #3044 (commit 0691bd766f)"
 tags: [btb, front-end, branch-prediction]
 ---
 
@@ -37,9 +38,24 @@ and removing capacity and aliasing misses is worth about +3% IPC
   `AssociativeCache::findVictim`, which invalidates the victim it returns. A
   short gin window evicts on about 28% of BTB updates. Runs before
   2026-10-16 read 0 evictions.
-- `SimpleBTB::update` always allocates a victim even when the branch sits
-  in another way, so a target update can leave a duplicate. Not changed:
-  it would alter baseline results.
+- **Duplicate entries (fixed by the v26 merge).** Until 2026-12-09
+  `SimpleBTB::update` allocated a victim even when the branch sat in
+  another way, so a target update could leave a duplicate and push out
+  another branch. We had left it, as fixing it alters baseline results.
+  Upstream gem5 fixed it (#3044, "Incorrect eviction in SimpleBTB"; its
+  author saw over 30% more misses on some benchmarks), and the merge of
+  upstream `rbdev` (gem5 v26) brings the fix in: an update now refreshes
+  the entry that holds the branch and allocates only on a miss.
+
+> [!conflict] BTB results before 2026-12-09 used the duplicating BTB
+> Every BTB number on this wiki until the v26 merge, including the
+> baseline figures above, the [[btb-tlb-limits]] gains and the
+> [[btb-miss-trace]] results, was measured with duplicate entries. With
+> the fix the same 12K entries hold more distinct branches, so BTB misses
+> should fall and the gain from an unbounded BTB should shrink. On one
+> 10M gin-2121 window it cut evictions by 37–43% and BTB-miss
+> mispredicts by 14–17%, and the infinite BTB+TLB gain from +12.7% to
+> +10.7% ([[2026-12-09-v26-merge-check]]); the suite is not rerun.
 
 ## Measuring BTB misses
 

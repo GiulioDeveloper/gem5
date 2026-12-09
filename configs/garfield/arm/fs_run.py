@@ -225,13 +225,7 @@ binary, workload_args, stdin = load_invocation(args.benchmark, args.inv)
 workdir = f"/home/gem5/{args.benchmark}/{args.inv}"
 
 _cmd = (
-    "./"
-    + binary
-    + (
-        " " + " ".join(shlex.quote(a) for a in workload_args)
-        if workload_args
-        else ""
-    )
+    "./" + binary + (" " + shlex.join(workload_args) if workload_args else "")
 )
 if stdin:
     _cmd += " < " + shlex.quote(stdin)
@@ -305,7 +299,7 @@ class NeoverseV2RestoreProcessor(SwitchableProcessor):
     checkpoint's ThreadContext). Same object paths (board.processor.start.core /
     .switch.core) and start/switch key names as the fs_ckpt.py generator."""
 
-    def __init__(self, detailed_core, atomic_core):
+    def __init__(self, detailed_core, atomic_core, clk_freq):
         self._start_key = "start"
         self._switch_key = "switch"
         self._current_is_start = True
@@ -320,6 +314,7 @@ class NeoverseV2RestoreProcessor(SwitchableProcessor):
         super().__init__(
             switchable_cores=switchable_cores,
             starting_cores=self._start_key,
+            clk_freq=clk_freq,
         )
 
     @overrides(SwitchableProcessor)
@@ -355,7 +350,9 @@ cache = RestoreNeoverseV2CacheHierarchy(
     detailed_core, **sim_opts.cache_kwargs(args)
 )
 
-processor = NeoverseV2RestoreProcessor(detailed_core, make_atomic_core())
+processor = NeoverseV2RestoreProcessor(
+    detailed_core, make_atomic_core(), clk_freq=args.clk_freq
+)
 
 board = ArmBoard(
     clk_freq=args.clk_freq,
@@ -365,6 +362,11 @@ board = ArmBoard(
     release=ArmDefaultRelease.for_kvm(),
     platform=VExpress_GEM5_V1(),
 )
+
+# Restore only the checkpoint's non-zero pages, so a restore's RSS
+# tracks the guest's real footprint instead of mem_size. The restored
+# image is byte-identical to a full restore.
+board.is_sparse_restore = True
 
 kernel = obtain_resource("arm64-linux-kernel-6.8.12", resource_version="1.0.0")
 bootl = obtain_resource(

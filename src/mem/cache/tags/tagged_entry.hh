@@ -94,6 +94,12 @@ class TaggedSetAssociative : public TaggedIndexingPolicy
         return sets[extractSet(key)];
     }
 
+    const std::vector<ReplaceableEntry *> *
+    possibleEntriesInPlace(const KeyType &key) const override
+    {
+        return &sets[extractSet(key)];
+    }
+
     Addr
     regenerateAddr(const KeyType &key,
                    const ReplaceableEntry *entry) const override
@@ -162,6 +168,20 @@ class TaggedEntry : public ReplaceableEntry
     }
 
     /**
+     * Same as match(), for a tag already computed from the address with
+     * the extractor this entry was registered with.
+     *
+     * @param tag The tag of the address being looked up.
+     * @param is_secure Whether the lookup is for the secure space.
+     * @return True if the tag information match this entry's.
+     */
+    bool
+    matchTag(Addr tag, bool is_secure) const
+    {
+        return isValid() && (getTag() == tag) && (isSecure() == is_secure);
+    }
+
+    /**
      * Insert the block by assigning it a tag and marking it valid. Touches
      * block if it hadn't been touched previously.
      *
@@ -175,6 +195,23 @@ class TaggedEntry : public ReplaceableEntry
         setTag(extractTag(key.address));
         if (key.secure) {
             setSecure();
+        }
+    }
+
+    /**
+     * Copy the tag and secure bit directly from another entry without
+     * re-extracting via the indexing policy callback.
+     *
+     * @param other The entry to copy tags from.
+     */
+    virtual void
+    copyTagsFrom(const TaggedEntry &other)
+    {
+        setTag(other.getTag());
+        if (other.isSecure()) {
+            setSecure();
+        } else {
+            clearSecure();
         }
     }
 
