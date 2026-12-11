@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-12-09
+updated: 2026-12-10
 sources:
   - "[[raw/external/2026-10-21-agentic-checkpoints-README]]"
   - "[[legacy-log/agentic/task-tracing-guide]]"
@@ -20,6 +20,9 @@ script reads the root from `CKPTS`):
 |---|---|---|
 | [[agentic-suite]] | `rpoint_ckpts/agentic/` (`images/`, `kernel/`, `bootloader/`, `checkpoints/agentic-<task>/cpt.<i>/`) | `configs/garfield/arm/virt_run.py` (QEMU-virt board) |
 | [[spec-cpu-2026]] | `fs_ckpts/spec26/` (`ckpts/<bench>/<inv>/cpt.*`, `restore_resources/`) | `configs/garfield/arm/fs_run.py` (VExpress board; kernel through `GEM5_RESOURCE_DIR`) |
+
+A copy with the same layout and checkpoints is on the Slurm cluster, at
+`/mnt/galactica/rahbera/tracezoo/gem5` ([[slurm-cluster]]).
 
 Both run the same guest kernel binary (same md5), so the [[task-tracer]]
 works on both.
@@ -100,3 +103,14 @@ mistakes restore "fine" and give wrong numbers:
 > (27 agentic, 26 SPEC) restore to the same guest state as before
 > ([[2026-12-09-v26-merge-check]]): upgrading in place is enough, no
 > checkpoint needs regenerating.
+
+### Upgrading without touching the originals
+
+`util/cpt-upgrade-shadow.sh SRC DST` builds a mirror of a checkpoint tree
+in which every file is a symlink to the original except each `m5.cpt`,
+which is copied and upgraded (`cpt_upgrader.py -r -N`). The large files
+are shared, so the mirror costs a few MB; SRC stays as it was and is the
+backup. For a shared store that others still restore with older
+binaries. Used for the cluster copy ([[slurm-cluster]]). The upgrader
+rewrites `m5.cpt` with `version_tags = ...` (spaces), where gem5 writes
+`version_tags=...`: grep for `^version_tags *=`.

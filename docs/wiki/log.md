@@ -1565,6 +1565,38 @@ on the merged build, with the same KASLR slide, task snapshot and switch
 order as the 2026-11-18 sweep. Added to [[2026-12-09-v26-merge-check]]
 and [[checkpoints]].
 
+## [2026-12-10] ingest | Slurm cluster setup
+User's request: scripts to run workloads on the SAFARI Slurm cluster.
+Created `cluster_scripts/` with a README summarizing the cluster guide
+(general rules only; the user asked to keep it free of our setup). New
+[[slurm-cluster]] (draft): account `rahbera`, the checkpoint copy at
+`/mnt/galactica/rahbera/tracezoo/gem5` (same 53 as here), partition
+limits from `sinfo` (`cpu_part` also stops at 1 day, unlike the guide:
+conflict noted), and the planned storage design decided with the user:
+each job runs in `/mnt/local/rahbera/giulio/<job id>` and copies its run
+to `/mnt/galactica` when it ends. [[checkpoints]] and [[index]] updated.
+
+## [2026-12-10] ingest | Cluster build script
+Added `cluster_scripts/build.sh`: submits a Slurm job that builds gem5 in
+the clone it belongs to (tested with a stand-in `sbatch` only; the first
+real build is pending). [[slurm-cluster]] gained a "Building gem5"
+section; `cluster_scripts/README.md` a scripts table.
+
+## [2026-12-10] ingest | gem5 built on the Slurm cluster
+`build/ARM/gem5.opt` built in a job on `kratos18` (gfdev b5861f3a42),
+against the system Python 3.14 after a first attempt picked up the
+account's conda Python through the inherited environment. Recipe and
+the reason for the clean job environment added to [[slurm-cluster]];
+[[index]] updated. No simulation run yet.
+
+## [2026-12-10] ingest | v26-upgraded checkpoint mirror on the cluster
+User's request: patch the cluster checkpoints in a separate folder,
+`rpoint_ckpts_v26_patched`, leaving the shared `tracezoo` store as it is.
+New `util/cpt-upgrade-shadow.sh` (symlink mirror, `m5.cpt` copied and
+upgraded); all 233 checkpoints upgraded, originals untouched. Documented
+in [[checkpoints]] and [[slurm-cluster]]. SPEC not mirrored yet; no
+restore on the cluster yet.
+
 ## [2026-12-11] ingest | Neoverse V2 model resynced with gem5 v26
 User's request: replace our pre-v26 copy of the Neoverse V2 model with
 upstream's v26 model plus our changes. Three-way merge of upstream's
@@ -1575,6 +1607,20 @@ LRU L1s, BOP in the L2, the L3, the limit-study BTB/TLB and the
 removed. New [[2026-12-11-neoverse-v2-v26-resync]] (14 configs on one
 10M window, 4 SPEC restores); [[neoverse-v2]] and [[index]] updated.
 
+## [2026-12-11] ingest | Cluster sweep scripts
+User's request: scripts to run sweeps on the cluster, reusable by others
+(`RUN_USER` instead of a name), independent of the local sweep scripts.
+Decided with the user: every checkpoint by default (`CPTS=all`, a run is
+`<name>@<cpt>`), no concurrency cap, memory sized from a cluster-only
+measurements file kept untracked in the user's folder (32 GB when
+unmeasured), SPEC checkpoints weighted equally when combined (no SimPoint
+weights exist for them; combining deferred). Wrote `submit_sweep.sh`,
+`run_one.sbatch`, `summarize.sbatch`, `update_mem_peaks.py`, `lib.sh`,
+`cluster.conf.example`; tested locally (one-offs on [[slurm-cluster]]).
+Built the SPEC v26 mirror `fs_ckpts_v26_patched` (190 checkpoints).
+[[slurm-cluster]], [[sweeps]] and [[index]] updated. Not yet run on the
+cluster.
+
 ## [2026-12-11] ingest | Load-to-use latency measured
 User's request: measure the L1D load-to-use latency for several `MemRead`
 and `FloatMemRead` values. New [[2026-12-11-load-to-use-latency]]: SE
@@ -1584,6 +1630,12 @@ Notes added to [[2026-12-11-neoverse-v2-v26-resync]], [[neoverse-v2]]
 and [[metric-definitions]] (AMAT leaves out the FU latency).
 Added a comparison on the host i9-14900 (x86 port of the kernel, perf
 cycles): integer load-to-use 5 on a P-core, 3 on an E-core.
+
+## [2026-12-11] publish | Cluster sweeps guide
+User's request: a published guide to how the cluster scripts work and how
+to use them. New output `cluster-sweeps-guide`
+(`_publish/cluster-sweeps-guide.html`), built from [[slurm-cluster]],
+[[sweeps]] and [[checkpoints]]; registered in [[publish]].
 
 ## [2026-12-11] change | L1D load-to-use recalibrated to 4 cycles
 User's request, after measuring 4 cycles on a real Neoverse V2: `MemRead`
@@ -1604,3 +1656,34 @@ study launch scripts pass them; `--perfect-l1i-cycles` now defaults to
 1. A SPEC window with no flags gives stats identical to one with the
 two flags. From now on, "base" means what `fe8-l1i1` meant, with the
 4-cycle load-to-use. Updated [[neoverse-v2]].
+
+## [2026-12-11] ingest | First cluster test; stats compressed by default
+Ran the cluster scripts for the first time: gin-2121@0 and
+721.gcc_r@0.3 with a 2M window (sweep `20261211-152131`). Every step
+worked: jobs, analyses, copy out, node-local cleanup, summary job,
+measurements file, resume. User's request: `submit_sweep.sh` now
+compresses stats by default (`COMPRESS_STATS=1`, unlike `sweep.sh`;
+`0` keeps `stats.txt`). The test's `mem_peaks.tsv` rows come from 2M
+windows and are to be deleted before the first full sweep.
+[[slurm-cluster]], [[run-output-compression]] and [[index]] updated;
+`cluster-sweeps-guide` rebuilt and republished ([[publish]]).
+
+## [2026-12-11] ingest | Memory pilot on the cluster; 1.5x memory margin
+User's choice: measure every checkpoint's peak with a 20M window before
+the full sweep, then size requests at peak x1.5 + 1 GB (was x1.15),
+to revisit after the first full sweep. Pilot `20261211-pilot-mem20m`
+submitted (322 runs at 32 GB). The local peaks' history shows no task
+more than about 30% over its first measurement. Found: Slurm here does
+not enforce `--mem` (no `OverMemoryKill`, no cgroup); a job self-limit
+was proposed and declined for now. `MEM_MARGIN` default 1.5 in
+`lib.sh` and `cluster.conf.example`; [[slurm-cluster]] updated;
+`cluster-sweeps-guide` rebuilt ([[publish]]).
+
+## [2026-12-11] ingest | Node-local folder moved to rahbera2
+The memory pilot lost 196 of 322 jobs on `safari-nexus1`, where
+`/mnt/local/rahbera` belongs to another uid (513015, mode 700): every job
+failed at once with "mkdir: Permission denied". User's fix: the clone's
+`LOCAL_ROOT` is now `/mnt/local/rahbera2/giulio` on every node; the
+failed runs are resubmitted into the same pilot folder. Also recorded:
+every node type in `cpu_part` has the OS and libraries the build needs.
+[[slurm-cluster]] updated; `cluster-sweeps-guide` rebuilt ([[publish]]).

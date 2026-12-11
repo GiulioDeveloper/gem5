@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cluster Sweeps Guide</title>
+<meta name="claude:search" content="A user guide to running gem5 detailed-window sweeps on a Slurm cluster with the cluster_scripts of a gem5 research fork: one-time setup, submitting and resuming sweeps, what each job does on node-local disk, the output layout, how memory and time requests are sized from measurements, and what to do when runs fail. A lab-manual page with a contents rail, a flow diagram, tables and copyable commands.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* VOICE work: a lab manual, same family as the tracer, long-runs and BTB-miss-trace guides
+   IDEA the bench manual of a shared instrument: setup, operating steps, what the dials mean, faults
+   PICTURE the path of one run: login node, queue, node-local disk, shared storage, summary, measurements back to the next submit
+   COLOUR the family's slate ground, teal accent, amber marks for warnings
+   TYPE IBM Plex Sans Condensed headings + IBM Plex Sans body + Plex Mono code
+   LAYOUT sticky contents rail beside a 72ch column on wide screens; one column on phones, diagram scrolls sideways */
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --fg: #18212b; --muted: #566170;
+  --rule: #d8dde4; --accent: #0e6a70; --mark: #b0520c; --code-bg: #eaeef2;
+  --node: #e3eef0; --local: #fbeee2;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --s-1: 0.8125rem; --s0: 1rem; --s1: 1.25rem; --s2: 1.625rem; --s3: 2.25rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161c; --surface: #171e26; --fg: #e3e8ee; --muted: #9aa6b4;
+    --rule: #2a3440; --accent: #4fb8bd; --mark: #e8924a; --code-bg: #1d2630;
+    --node: #16313a; --local: #3a2a1c; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11161c; --surface: #171e26; --fg: #e3e8ee; --muted: #9aa6b4;
+  --rule: #2a3440; --accent: #4fb8bd; --mark: #e8924a; --code-bg: #1d2630;
+  --node: #16313a; --local: #3a2a1c; color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: var(--s0); line-height: 1.6; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); overflow-x: clip; }
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; padding-block: 40px 80px; }
+@media (max-width: 860px) { .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 56px; } }
+nav.toc { position: sticky; top: 24px; align-self: start; font-size: var(--s-1); }
+@media (max-width: 860px) { nav.toc { position: static; } }
+nav.toc .label { color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+nav.toc a { color: var(--fg); text-decoration: none; display: block; padding: 2px 0 2px 10px; border-left: 2px solid var(--rule); }
+nav.toc a:hover, nav.toc a:focus-visible { border-left-color: var(--accent); color: var(--accent); }
+.doc { max-width: 72ch; }
+header.masthead { display: grid; gap: 12px; margin-bottom: 24px; }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 600; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: var(--s3); margin: 0; }
+h2 { font-size: var(--s2); margin: 56px 0 12px; padding-top: 12px; border-top: 1px solid var(--rule); scroll-margin-top: 16px; }
+h3 { font-size: var(--s1); margin: 28px 0 8px; font-weight: 500; }
+p { margin: 0 0 14px; }
+.lede { font-size: 1.125rem; }
+.build { font-family: var(--f-mono); font-size: 0.75rem; color: var(--muted); border: 1px solid var(--rule); padding: 10px 12px; background: var(--surface); line-height: 1.5; }
+a { color: var(--accent); }
+code { font-family: var(--f-mono); font-size: 0.875em; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 3px; overflow-wrap: anywhere; }
+.codeblock { position: relative; margin: 0 0 16px; }
+.codeblock pre { margin: 0; overflow-x: auto; background: var(--code-bg); padding: 14px 16px; font-family: var(--f-mono); font-size: 0.8125rem; line-height: 1.55; border-left: 3px solid var(--accent); }
+.codeblock pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+.copy { position: absolute; top: 6px; right: 6px; font-family: var(--f-mono); font-size: 0.75rem; background: var(--surface); color: var(--muted); border: 1px solid var(--rule); padding: 4px 10px; min-height: 30px; cursor: pointer; border-radius: 3px; }
+.copy:hover, .copy:focus-visible { color: var(--accent); border-color: var(--accent); }
+.tablewrap { overflow-x: auto; margin: 0 0 18px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.875rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+th { font-weight: 600; font-size: 0.8125rem; color: var(--muted); }
+td code { white-space: nowrap; }
+ul, ol.steps { padding-left: 1.25rem; margin: 0 0 16px; }
+li { margin-bottom: 6px; }
+.note { border-left: 3px solid var(--mark); background: var(--surface); padding: 12px 14px; margin: 0 0 18px; font-size: 0.9375rem; }
+.note strong { color: var(--mark); }
+.status { border: 1px solid var(--mark); color: var(--fg); background: var(--surface); padding: 10px 14px; font-size: 0.9375rem; }
+.status strong { color: var(--mark); }
+figure { margin: 8px 0 24px; }
+figure .fig { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); padding: 12px; }
+figure svg { display: block; width: 100%; min-width: 640px; height: auto; }
+figcaption { font-size: var(--s-1); color: var(--muted); margin-top: 8px; }
+svg text { font-family: var(--f-body); fill: var(--fg); }
+svg .t { font-family: var(--f-display); font-weight: 600; font-size: 15px; }
+svg .s { font-size: 12.5px; fill: var(--muted); }
+svg .m { font-family: var(--f-mono); font-size: 11.5px; }
+svg .box { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+svg .node { fill: var(--node); stroke: var(--accent); stroke-width: 1.5; }
+svg .local { fill: var(--local); stroke: var(--mark); stroke-width: 1.5; }
+svg .arrow { stroke: var(--accent); stroke-width: 2; fill: none; }
+svg .back { stroke: var(--mark); stroke-width: 2; fill: none; stroke-dasharray: 6 5; }
+footer { margin-top: 48px; font-size: var(--s-1); color: var(--muted); }
+@media (max-width: 600px) { table { font-size: 0.8125rem; } th, td { padding: 6px 6px; } h1 { font-size: 1.875rem; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="label">Contents</div>
+  <ol>
+    <li><a href="#flow">How a sweep runs</a></li>
+    <li><a href="#setup">Setup, once per clone</a></li>
+    <li><a href="#submit">Submitting a sweep</a></li>
+    <li><a href="#job">What one job does</a></li>
+    <li><a href="#layout">Where the results are</a></li>
+    <li><a href="#sizing">Memory and time</a></li>
+    <li><a href="#watch">Watching and failures</a></li>
+    <li><a href="#rules">Cluster rules it follows</a></li>
+    <li><a href="#limits">Limits and next steps</a></li>
+    <li><a href="#files">The files</a></li>
+  </ol>
+</nav>
+<main>
+<div class="doc">
+<header class="masthead">
+  <h1>Cluster Sweeps Guide</h1>
+  <p class="lede"><code>cluster_scripts/</code> runs the gem5 detailed-window sweeps on the SAFARI Slurm cluster instead of on one host. Each checkpoint is its own Slurm job, which simulates on the compute node's local disk, then copies its finished run to shared storage. Memory and time requests come from earlier runs on the cluster. The settings, the output layout and the analysis are those of the local <code>sweep.sh</code>.</p>
+  <p class="status"><strong>Status, 11 December 2026:</strong> the scripts are tested locally and on the cluster: one agentic and one SPEC checkpoint with a short window ran end to end, from submission to the summary, and a resume skipped both. No full sweep yet. Before the first one, delete the test rows from <code>mem_peaks.tsv</code>: a 2M-instruction window understates a full window&rsquo;s peak memory.</p>
+  <div class="build">Built 2026-12-11 from the wiki pages slurm-cluster, sweeps and checkpoints, at commit b5861f3a42 plus the uncommitted cluster_scripts/ of the same day.</div>
+</header>
+
+<h2 id="flow">How a sweep runs</h2>
+<figure>
+  <div class="fig">
+  <svg viewBox="0 0 960 330" role="img" aria-label="The path of one sweep: submit_sweep.sh on the login node submits one Slurm job per checkpoint; each job runs on a compute node's local disk, copies its run to shared storage, and the summary job merges the measurements that size the next submit.">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+      <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--mark)"/></marker>
+    </defs>
+    <rect class="box" x="10" y="40" width="190" height="120" rx="6"/>
+    <text class="t" x="24" y="66">Login node</text>
+    <text class="m" x="24" y="92">submit_sweep.sh</text>
+    <text class="s" x="24" y="114">lists checkpoints,</text>
+    <text class="s" x="24" y="132">sizes --mem and --time,</text>
+    <text class="s" x="24" y="150">submits</text>
+
+    <rect class="box" x="250" y="40" width="160" height="120" rx="6"/>
+    <text class="t" x="264" y="66">Slurm queue</text>
+    <text class="s" x="264" y="92">one job per</text>
+    <text class="s" x="264" y="110">checkpoint, plus</text>
+    <text class="s" x="264" y="128">a summary job that</text>
+    <text class="s" x="264" y="146">waits for them all</text>
+
+    <rect class="local" x="460" y="20" width="230" height="160" rx="6"/>
+    <text class="t" x="474" y="46">Compute node, local disk</text>
+    <text class="m" x="474" y="70">LOCAL_ROOT/&lt;job id&gt;</text>
+    <text class="s" x="474" y="94">gem5 window, peak memory</text>
+    <text class="s" x="474" y="112">block check, compression,</text>
+    <text class="s" x="474" y="130">per-run analyses,</text>
+    <text class="s" x="474" y="148">done or failed</text>
+    <text class="s" x="474" y="166">deleted once copied</text>
+
+    <rect class="node" x="740" y="40" width="210" height="120" rx="6"/>
+    <text class="t" x="754" y="66">Shared storage</text>
+    <text class="m" x="754" y="90">BASE/&lt;suite&gt;/</text>
+    <text class="m" x="754" y="108">  &lt;name&gt;@&lt;cpt&gt;/</text>
+    <text class="s" x="754" y="132">via a checked .partial</text>
+    <text class="s" x="754" y="150">copy, then a rename</text>
+
+    <rect class="node" x="560" y="230" width="250" height="84" rx="6"/>
+    <text class="t" x="574" y="256">Summary job</text>
+    <text class="s" x="574" y="280">merges measurements, progress.log,</text>
+    <text class="s" x="574" y="298">sweep_summary, sweep_compare</text>
+
+    <rect class="box" x="150" y="230" width="250" height="84" rx="6"/>
+    <text class="t" x="164" y="256">MEM_PEAKS</text>
+    <text class="s" x="164" y="280">peak memory and speed per</text>
+    <text class="s" x="164" y="298">checkpoint, cluster only</text>
+
+    <path class="arrow" d="M200,100 H246" marker-end="url(#ah)"/>
+    <path class="arrow" d="M410,100 H456" marker-end="url(#ah)"/>
+    <path class="arrow" d="M690,100 H736" marker-end="url(#ah)"/>
+    <path class="arrow" d="M845,160 V200 H760 V226" marker-end="url(#ah)"/>
+    <path class="back" d="M556,272 H404" marker-end="url(#ab)"/>
+    <path class="back" d="M150,272 H105 V164" marker-end="url(#ab)"/>
+    <text class="s" x="420" y="264">updates</text>
+    <text class="s" x="114" y="214">sizes the next submit</text>
+  </svg>
+  </div>
+  <figcaption>One sweep. Solid arrows: a run's path. Dashed: the measurements that size the next submit. The amber box is the only place a run lives before it is copied out.</figcaption>
+</figure>
+<p>You submit from the login node and nothing runs there. Every job simulates one checkpoint on its node's local disk, which is faster for gem5's write-heavy output, and copies the finished run to the sweep's folder (<code>BASE</code>) on shared storage. When every job has ended, a summary job merges each run's measured peak memory and speed into a measurements file, then writes the sweep summary. The next submit sizes its jobs from that file.</p>
+
+<h2 id="setup">Setup, once per clone</h2>
+<h3>1. A clone and a gem5 build on the cluster</h3>
+<p>Keep the clone on shared storage under the <code>/mnt/galactica</code> path (jobs must not use <code>/home/...</code> paths), on branch <code>gfdev</code>. Build gem5 in a job on a compute node, never on the login node, with the <strong>system</strong> Python. The compute nodes have no SCons, so install it once as plain files with the system Python:</p>
+<div class="codeblock"><button class="copy" type="button">Copy</button><pre><code>/usr/bin/python3 -m pip install --target /mnt/galactica/$USER/&lt;you&gt;/tools/scons scons
+
+sbatch -J gem5-build -p low_latency -c 32 --mem=64G -t 04:00:00 \
+    -D /mnt/galactica/$USER/&lt;you&gt;/gem5 \
+    -o /mnt/galactica/$USER/&lt;you&gt;/logs/build-%j.out \
+    --wrap '
+export PATH=/usr/local/bin:/usr/bin:/bin
+unset C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH LD_LIBRARY_PATH PYTHONHOME CONDA_PREFIX CONDA_DEFAULT_ENV
+export PYTHONPATH=/mnt/galactica/$USER/&lt;you&gt;/tools/scons
+/usr/bin/python3 -m SCons build/ARM/gem5.opt -j"$SLURM_CPUS_PER_TASK" &lt; /dev/null'</code></pre></div>
+<div class="note"><strong>Why the environment reset.</strong> <code>sbatch</code> copies your login shell's environment into the job. If the account's <code>.bashrc</code> activates conda, SCons runs under conda's Python, and gem5, which embeds the Python that ran SCons, is linked against conda's <code>libpython</code> in a home directory. In the configure output, check that the line <code>Checking Python version</code> reports the system Python (3.14 on these nodes). The sweep jobs reset the environment the same way.</div>
+<p>On 10 December 2026 this took 22 minutes on <code>kratos18</code> with 32 cores. Configure left out tcmalloc (about 12% of simulation speed) and protobuf, Capstone, libpng and HDF5, none of which the sweeps use.</p>
+
+<h3>2. Checkpoints upgraded for gem5 v26</h3>
+<p>Since the v26 merge, checkpoints need <code>util/cpt_upgrader.py</code>: <code>arm-sme2</code> for every Arm checkpoint (it pads the vector-register arrays) and <code>cond-bpred-clocked</code> for the agentic ones. On a shared store, build an upgraded mirror instead of editing the originals: <code>util/cpt-upgrade-shadow.sh SRC DST</code> links every file to the original except each <code>m5.cpt</code>, which it copies and upgrades.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Suite</th><th>Upgraded mirror on the cluster</th><th>Checkpoints</th></tr></thead>
+<tbody>
+<tr><td>agentic</td><td><code>.../tracezoo/gem5/rpoint_ckpts_v26_patched/agentic</code></td><td>132 (27 tasks, 4–5 each)</td></tr>
+<tr><td>SPEC CPU 2026</td><td><code>.../tracezoo/gem5/fs_ckpts_v26_patched/spec26</code></td><td>190 (26 benchmarks, 2–14 each)</td></tr>
+</tbody></table></div>
+
+<h3>3. Your settings file</h3>
+<p>Copy <code>cluster_scripts/cluster.conf.example</code> to <code>cluster_scripts/cluster.conf</code> and fill it in. Git ignores it, so every clone has its own. It is read by bash, so <code>$USER</code> and <code>$REPO</code> (the clone's root) can be used.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Setting</th><th>Meaning</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td><code>RUN_USER</code></td><td>Who you are within the cluster account, so people sharing an account do not collide. Required.</td><td><code>giulio</code></td></tr>
+<tr><td><code>USER_ROOT</code></td><td>Your folder on shared storage.</td><td><code>/mnt/galactica/$USER/$RUN_USER</code></td></tr>
+<tr><td><code>LOCAL_ROOT</code></td><td>Node-local work area; one folder per job, deleted once copied out.</td><td><code>/mnt/local/$USER/$RUN_USER</code></td></tr>
+<tr><td><code>MEM_PEAKS</code></td><td>The cluster's measurements file (not in git).</td><td><code>$USER_ROOT/mem_peaks.tsv</code></td></tr>
+<tr><td><code>SWEEP_ROOT</code></td><td>Where new sweeps go.</td><td><code>$REPO/runs/sweep</code></td></tr>
+<tr><td><code>AGENTIC_CKPTS</code>, <code>SPEC_CKPTS</code></td><td>The upgraded checkpoint roots.</td><td>the mirrors above</td></tr>
+<tr><td><code>GEM5</code></td><td>The binary, relative to the clone.</td><td><code>build/ARM/gem5.opt</code></td></tr>
+<tr><td><code>PARTITION</code>, <code>PARTITION_MAX_MIN</code>, <code>PARTITION_LONG</code></td><td>The partition, its time limit in minutes, and the partition for runs longer than that.</td><td><code>cpu_part</code>, <code>1440</code>, <code>high_latency</code></td></tr>
+<tr><td><code>TIME_AGENTIC</code>, <code>TIME_SPEC</code></td><td>Time limit for a checkpoint never measured.</td><td><code>12:00:00</code>, <code>08:00:00</code></td></tr>
+<tr><td><code>DEFAULT_MEM_GB</code></td><td>Memory for a task never measured.</td><td><code>32</code></td></tr>
+<tr><td><code>PY</code>, <code>PY_PLOT</code></td><td>System Python for the analyses; an optional Python with matplotlib for the summary's PDF figures.</td><td><code>/usr/bin/python3</code>, empty</td></tr>
+</tbody></table></div>
+
+<h2 id="submit">Submitting a sweep</h2>
+<p>Run <code>submit_sweep.sh</code> on the login node. It only submits. Start every new kind of sweep with <code>--dry-run</code>: it lists each run with its memory, time and partition, and prints the <code>sbatch</code> command and gem5 command line of the first agentic and SPEC run.</p>
+<div class="codeblock"><button class="copy" type="button">Copy</button><pre><code>cluster_scripts/submit_sweep.sh --dry-run          # what would be submitted
+cluster_scripts/submit_sweep.sh                    # a new sweep of every checkpoint
+CPTS=first ONLY="gin-2121 721.gcc_r" AGENTIC_DET=10000000 \
+    cluster_scripts/submit_sweep.sh                # a small one
+EXTRA="--disable-fdp" BASELINE=runs/sweep/&lt;stamp&gt; cluster_scripts/submit_sweep.sh
+cluster_scripts/submit_sweep.sh runs/sweep/&lt;stamp&gt; # resume: resubmit what is not done</code></pre></div>
+<div class="tablewrap"><table>
+<thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>SETTLE</code>, <code>WARM</code>, <code>IVL</code></td><td>1, 20M, 200K</td><td>Atomic instructions, O3 warm-up, stats block size.</td></tr>
+<tr><td><code>AGENTIC_DET</code>, <code>SPEC_DET</code></td><td>400M, 200M</td><td>Measured instructions per window.</td></tr>
+<tr><td><code>CPTS</code></td><td><code>all</code></td><td><code>all</code>, <code>first</code>, or checkpoint ids such as <code>"0 2"</code>.</td></tr>
+<tr><td><code>ONLY</code></td><td>every task</td><td>Task names, or single checkpoints as <code>name@cpt</code>.</td></tr>
+<tr><td><code>EXTRA</code></td><td>none</td><td>Flags for every run, passed to <code>virt_run.py</code> / <code>fs_run.py</code>.</td></tr>
+<tr><td><code>BASELINE</code></td><td>none</td><td>A sweep to compare against at the end.</td></tr>
+<tr><td><code>COMPRESS_STATS</code>, <code>PC_TRACE</code></td><td>1, 0</td><td>Replace <code>stats.txt</code> by <code>stats.tsv.zst</code>, about 75&times; smaller (on by default here, unlike the local <code>sweep.sh</code>; <code>0</code> keeps <code>stats.txt</code>); also record <code>pc_trace.zst</code> (the job then asks for 2 cores).</td></tr>
+</tbody></table></div>
+<p><strong>Checkpoint ids.</strong> An agentic <code>cpt.&lt;i&gt;</code> is <code>&lt;i&gt;</code>. A SPEC <code>&lt;inv&gt;/cpt.&lt;bench&gt;.&lt;inv&gt;.&lt;sp&gt;</code> is <code>&lt;inv&gt;.&lt;sp&gt;</code>, so <code>721.gcc_r@1.0</code> is input 1, SimPoint 0. <code>CPTS=first</code> takes the first in <code>ls</code> order, the checkpoint the local sweeps used for every task but fastlane-20958.</p>
+<p><strong>Resuming.</strong> Giving an existing sweep's folder submits again every run not marked <code>done</code>. The settings must be the same: the script compares them with the sweep's <code>sweep.env</code> and refuses a difference.</p>
+
+<h2 id="job">What one job does</h2>
+<ol class="steps">
+  <li>Resets the environment: system <code>PATH</code>, no conda or <code>~/local</code> settings.</li>
+  <li>Makes <code>LOCAL_ROOT/&lt;job id&gt;</code> with mode 700. It refuses a tmpfs (it would count as memory) or less than 50 GB free, and first deletes your folders there whose jobs Slurm no longer knows.</li>
+  <li>Runs gem5 with the same command line as <code>o3-window.sh</code> or <code>spec-window.sh</code>, on the given checkpoint, sampling its peak memory every 10 seconds.</li>
+  <li>Checks that every stats block was dumped, compresses the stats (unless <code>COMPRESS_STATS=0</code>), and runs <code>trace_analysis</code>, <code>trace_view</code> and <code>window_view</code>.</li>
+  <li>Writes <code>done</code> or <code>failed</code> with the reason, and <code>cluster.rec</code> with the peak memory and speed.</li>
+  <li>Copies the run to <code>BASE/&lt;suite&gt;/&lt;name&gt;@&lt;cpt&gt;.partial</code>, checks that every file arrived at its size, renames it, and deletes the local folder. A half-copied run is never mistaken for a finished one.</li>
+</ol>
+<p>Ten minutes before its time limit the job gets a signal: it stops gem5, marks the run <code>failed</code> ("time limit: 48 of 1000 blocks"), and copies out what exists, log included. <code>run_one.sbatch --print BASE SUITE NAME CPT</code> prints the gem5 command line without Slurm.</p>
+
+<h2 id="layout">Where the results are</h2>
+<div class="codeblock"><button class="copy" type="button">Copy</button><pre><code>BASE/                    default $SWEEP_ROOT/&lt;yyyymmdd-HHMMSS&gt;
+  sweep.conf             settings, commit, checkpoint roots, binary (as sweep.sh writes it, plus cluster_* lines)
+  sweep.env              the settings every job reads; a resume must match it
+  jobs.tsv               run, Slurm job id, memory, time, instructions
+  slurm/                 one Slurm log per job, and the summary job's
+  agentic/gin-2121@0/    a finished run, with done or failed
+  spec/721.gcc_r@1.0/
+  progress.log           written by the summary job
+  summary/               sweep_summary output
+  compare-&lt;baseline&gt;/    with BASELINE</code></pre></div>
+<p>A run is one checkpoint, one folder level deep, so <code>sweep_summary.py</code> and <code>sweep_compare.py</code> read cluster sweeps unchanged, with one row per checkpoint. A task's checkpoints are not combined yet; when they are, it will be with equal weights, as there are no SimPoint weights for these SPEC checkpoints.</p>
+
+<h2 id="sizing">Memory and time</h2>
+<p>Every job asks for its own memory and time, from the measurements file:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Request</th><th>Measured checkpoint</th><th>Else: same task</th><th>Else</th></tr></thead>
+<tbody>
+<tr><td>Memory</td><td>peak × 1.5 + 1 GB, in whole GB</td><td>largest peak of its other checkpoints</td><td>32 GB</td></tr>
+<tr><td>Time</td><td>slowest speed × instructions × 1.5, at least 1 hour</td><td>slowest of its other checkpoints</td><td>12 h agentic, 8 h SPEC</td></tr>
+</tbody></table></div>
+<p>A run whose limit exceeds the partition's (1 day on <code>cpu_part</code>) goes to <code>high_latency</code>. The checkpoints of a task have memory images of about the same size (gin-2121 0.45–0.58 GB, docusaurus-9897 3.8–3.9 GB), which is why a task's measured checkpoint stands in for the others.</p>
+<p><strong>The measurements file</strong> (<code>MEM_PEAKS</code>) has one row per checkpoint: the largest peak memory and the slowest minutes per billion simulated instructions, with the date, job, node, sweep and state of the newest job. The values only go up. Only <code>update_mem_peaks.py</code> writes it, under a lock; jobs leave their <code>cluster.rec</code> in the run instead, since many nodes appending to one file on network storage is not safe. Submitting merges the earlier sweeps first. The summary job merges its sweep and reads Slurm's records: a job killed for memory records 1.5 × its request as a lower bound, a job killed at its limit 1.5 × that limit, so a resume asks for more.</p>
+<div class="note"><strong>Requests must be upper bounds.</strong> The cluster runs Slurm without the cgroup plugin (<code>TaskPlugin=task/affinity</code>), so a job's memory is polled, not contained, and the cluster guide warns that a job over its memory can take the node down. Never lower <code>MEM_MARGIN</code> or <code>DEFAULT_MEM_GB</code> to squeeze more jobs in.</div>
+
+<h2 id="watch">Watching and failures</h2>
+<div class="codeblock"><button class="copy" type="button">Copy</button><pre><code>squeue -u $USER                          # queued and running jobs
+ls BASE/*/*/done | wc -l                 # finished runs
+grep -h . BASE/*/*/failed                # why runs failed
+tail BASE/slurm/&lt;job&gt;-agentic-gin-2121@0.out</code></pre></div>
+<div class="tablewrap"><table>
+<thead><tr><th>Seen</th><th>Meaning</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td><code>failed</code>: time limit, N of M blocks</td><td>The window did not finish in time; the speed is recorded.</td><td>Resume: the next request is longer.</td></tr>
+<tr><td><code>failed</code>: N of M blocks (gem5 exit S)</td><td>gem5 stopped early.</td><td>Read the run's <code>run.log</code>.</td></tr>
+<tr><td>Job log is only <code>mkdir: Permission denied</code>; jobs fail within a second, many on one node</td><td>On that node a folder on the <code>LOCAL_ROOT</code> path already exists and belongs to someone else (seen on safari-nexus1: <code>/mnt/local/rahbera</code>, another uid). Slurm keeps sending jobs to a node that fails them fast.</td><td>Point <code>LOCAL_ROOT</code> in <code>cluster.conf</code> at a fresh path (we use <code>/mnt/local/rahbera2/giulio</code>), or submit with <code>SBATCH_EXCLUDE=&lt;node&gt;</code>; then resume.</td></tr>
+<tr><td><code>failed</code>: job ended OUT_OF_MEMORY</td><td>Slurm killed the job; no run was written. Unlikely on this cluster: it does not enforce <code>--mem</code> (no <code>OverMemoryKill</code>, no cgroup), so a run over its request keeps going and its measured peak raises the next request.</td><td>Resume: the request is 1.5 × larger.</td></tr>
+<tr><td><code>failed</code>: &lt;tool&gt; failed</td><td>An analysis failed; the simulation is complete.</td><td>Read <code>analysis.log</code>; rerun the tool by hand.</td></tr>
+<tr><td>A job that never starts</td><td>Its time is over the partition's limit, or no node has the memory.</td><td><code>squeue -u $USER -o "%i %R"</code> gives the reason.</td></tr>
+<tr><td>"copy failed" in a Slurm log</td><td>The run is still on the node's local disk.</td><td>Its path is in the log; node-local data can be evicted, so copy it soon.</td></tr>
+</tbody></table></div>
+<p>The summary runs again by hand from the clone: <code>bash cluster_scripts/summarize.sbatch BASE</code>.</p>
+
+<h2 id="rules">Cluster rules it follows</h2>
+<ul>
+  <li>Nothing heavy on the login node: submitting lists files and calls <code>sbatch</code>; builds and runs are jobs.</li>
+  <li>No SSH into compute nodes; jobs use <code>/mnt/galactica</code> paths and set their working directory.</li>
+  <li>Memory is requested per job and generously; never <code>/tmp</code>, which is Slurm's tmpfs.</li>
+  <li>Node-local data can be deleted at any time, so each run is copied out when its job ends, not at the end of the sweep.</li>
+  <li><code>cpu_part</code> and <code>low_latency</code> stop jobs at 1 day; <code>high_latency</code> has no limit.</li>
+</ul>
+
+<h2 id="limits">Limits and next steps</h2>
+<ul>
+  <li><strong>No full sweep yet.</strong> The short cluster test passed (both runs done, copied out, node-local disk cleaned, summary written, resume skipped both); next is a full sweep (322 runs).</li>
+  <li>No status script yet: <code>squeue</code> and the <code>done</code> markers until then.</li>
+  <li>A task's checkpoints are not combined yet (equal weights when they are).</li>
+  <li>Old local sweeps name runs without <code>@cpt</code>, so <code>sweep_compare</code> does not pair them with cluster runs.</li>
+  <li>Whether a binary built on one node runs on every node (all seen run Ubuntu 26.04), and tcmalloc for the build.</li>
+  <li>The gem5 command lines repeat those of <code>o3-window.sh</code> and <code>spec-window.sh</code>: a change to one should be made in both (compare with <code>--print</code> and <code>--dry-run</code>).</li>
+</ul>
+
+<h2 id="files">The files</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>File</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>submit_sweep.sh</code></td><td>Lists the runs, sizes and submits the jobs and the summary job; writes <code>sweep.conf</code>, <code>sweep.env</code>, <code>jobs.tsv</code>.</td></tr>
+<tr><td><code>run_one.sbatch</code></td><td>One run, from the local folder to the copy in <code>BASE</code>.</td></tr>
+<tr><td><code>summarize.sbatch</code></td><td>Measurements, <code>progress.log</code>, summary and comparison.</td></tr>
+<tr><td><code>update_mem_peaks.py</code></td><td>The only writer of the measurements file.</td></tr>
+<tr><td><code>lib.sh</code></td><td>Settings, environment reset, run list, memory and time lookup.</td></tr>
+<tr><td><code>cluster.conf.example</code></td><td>The settings, with comments.</td></tr>
+<tr><td><code>util/cpt-upgrade-shadow.sh</code></td><td>Upgraded checkpoint mirror without touching the originals.</td></tr>
+</tbody></table></div>
+
+<footer>Sources: wiki pages slurm-cluster, sweeps, checkpoints; <code>cluster_scripts/README.md</code>. This page is private; share it from the Share menu.</footer>
+</div>
+</main>
+</div>
+<script>
+{
+  for (const b of document.querySelectorAll(".copy")) {
+    b.addEventListener("click", async () => {
+      const code = b.parentElement.querySelector("code").textContent;
+      try { await navigator.clipboard.writeText(code); b.textContent = "Copied"; }
+      catch (e) { b.textContent = "Select and copy"; }
+      setTimeout(() => { b.textContent = "Copy"; }, 1500);
+    });
+  }
+}
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-12-02
+updated: 2026-12-11
 sources:
   - "[[legacy-log/agentic/task-tracing-guide]]"
   - "[[legacy-log/research-log/agentic/2026-10-08-task-tracer]]"
@@ -34,6 +34,10 @@ PDFs, e.g. `runs/venv/bin/python`), `EXTRA` (flags for every run),
 finishes, about 75× smaller, [[stats-blocks]]; recorded in `sweep.conf`),
 `PC_TRACE=1` (each run also writes `pc_trace.zst`, [[pc-trace]]; recorded in
 `sweep.conf`).
+
+On the Slurm cluster, `cluster_scripts/submit_sweep.sh` takes the same
+settings and writes the same layout, one run per checkpoint:
+[[slurm-cluster]].
 
 ## Use `smart_sweep.sh`
 

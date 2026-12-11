@@ -1,0 +1,51 @@
+# Cluster sweep settings. Copy to cluster_scripts/cluster.conf (ignored by
+# git) and fill in. Sourced by bash from the repository root, so $USER
+# and $REPO (the clone's root) can be used. Every path must be on storage
+# the compute nodes see, under the path prefix jobs are meant to use.
+
+# Who you are within the cluster account: names your folders, so people
+# sharing one account do not collide. Required.
+RUN_USER=
+
+# Your folder on the shared file system, and the node-local work area
+# (one directory per job, deleted once the run is copied out).
+USER_ROOT=/mnt/galactica/$USER/$RUN_USER
+LOCAL_ROOT=/mnt/local/$USER/$RUN_USER
+LOCAL_MIN_FREE_GB=50          # a job refuses to start with less free
+
+# Measured peak memory and speed per checkpoint on this cluster
+# (update_mem_peaks.py keeps it; not tracked in git).
+MEM_PEAKS=$USER_ROOT/mem_peaks.tsv
+
+# Where sweeps go: BASE defaults to $SWEEP_ROOT/<timestamp>.
+SWEEP_ROOT=$REPO/runs/sweep
+
+# Checkpoint roots, upgraded for this gem5 (util/cpt-upgrade-shadow.sh):
+# AGENTIC_CKPTS holds images/ kernel/ bootloader/ checkpoints/;
+# SPEC_CKPTS holds ckpts/ restore_resources/.
+AGENTIC_CKPTS=/path/to/rpoint_ckpts_v26_patched/agentic
+SPEC_CKPTS=/path/to/fs_ckpts_v26_patched/spec26
+
+# The gem5 binary, relative to the repository root, built on the cluster.
+GEM5=build/ARM/gem5.opt
+
+# Slurm. Time limits are for runs never measured, in minutes or
+# [D-]HH:MM:SS; measured runs get TIME_MARGIN x their expected time, at
+# least TIME_MIN minutes. Runs never measured get DEFAULT_MEM_GB; measured
+# ones MEM_MARGIN x their peak + MEM_EXTRA_MB.
+PARTITION=cpu_part
+PARTITION_MAX_MIN=1440        # PARTITION's time limit (sinfo), in minutes
+PARTITION_LONG=high_latency   # for runs whose limit is longer than that
+TIME_AGENTIC=12:00:00
+TIME_SPEC=08:00:00
+TIME_MARGIN=1.5
+TIME_MIN=60
+DEFAULT_MEM_GB=32
+MEM_MARGIN=1.5
+MEM_EXTRA_MB=1024
+
+# Python for the per-run analysis: the system one (3.14+ for the built-in
+# zstd), not a conda one. PY_PLOT: an optional Python with matplotlib for
+# the summary's PDF figures (empty: no figures).
+PY=/usr/bin/python3
+PY_PLOT=

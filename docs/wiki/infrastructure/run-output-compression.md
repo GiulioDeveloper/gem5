@@ -1,9 +1,10 @@
 ---
 type: howto
 status: current
-updated: 2026-12-02
+updated: 2026-12-11
 sources:
   - run_scripts/compress-stats.sh
+  - cluster_scripts/submit_sweep.sh
   - run_scripts/tasktrace/pc-trace-lib.sh
   - analysis_scripts/tasktrace/stats_table.py
   - analysis_scripts/tasktrace/pc_trace.py
@@ -43,6 +44,7 @@ COMPRESS_STATS=1 PC_TRACE=1 nohup run_scripts/tasktrace/smart_sweep.sh > runs/sw
 |---|---|---|
 | `o3-window.sh`, `spec-window.sh` | off by default | off by default |
 | `sweep.sh`, `smart_sweep.sh` | off by default; passed to every run and recorded in `sweep.conf` | same |
+| `cluster_scripts/submit_sweep.sh` ([[slurm-cluster]]) | **on** by default (`COMPRESS_STATS=0` turns it off); recorded in `sweep.conf` | off by default |
 | `pc-trace.sh` | **on** by default (`COMPRESS_STATS=0` turns it off) | always (that is its purpose) |
 | `run_agent.sh`, `run_spec.sh`, `atomic.sh` | off by default | not available |
 | `o3-pair.sh` (diffs the stats text), `landing-all.sh` (no stats used) | ignored | not available |
