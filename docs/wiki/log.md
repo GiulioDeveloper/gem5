@@ -1564,3 +1564,13 @@ Upgraded copies of all 27 agentic and 26 SPEC checkpoints restore and run
 on the merged build, with the same KASLR slide, task snapshot and switch
 order as the 2026-11-18 sweep. Added to [[2026-12-09-v26-merge-check]]
 and [[checkpoints]].
+
+## [2026-12-11] ingest | Neoverse V2 model resynced with gem5 v26
+User's request: replace our pre-v26 copy of the Neoverse V2 model with
+upstream's v26 model plus our changes. Three-way merge of upstream's
+changes into `configs/garfield/arm/neoverse_v2.py`, with upstream's FU
+latencies and op classes, ITTAGE, `LeastLoaded` IQ and 16 L1 MSHRs. Kept
+LRU L1s, BOP in the L2, the L3, the limit-study BTB/TLB and the
+`SimdPredAlu`/`Bf16Cvt` FUs upstream lacks; the "predates v26" warning
+removed. New [[2026-12-11-neoverse-v2-v26-resync]] (14 configs on one
+10M window, 4 SPEC restores); [[neoverse-v2]] and [[index]] updated.

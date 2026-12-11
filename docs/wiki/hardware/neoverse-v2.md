@@ -1,7 +1,7 @@
 ---
 type: entity
 status: current
-updated: 2026-12-07
+updated: 2026-12-11
 sources:
   - configs/garfield/arm/neoverse_v2.py
   - configs/garfield/arm/cache_hierarchy.py
@@ -14,9 +14,12 @@ tags: [core, config, neoverse-v2, o3]
 **What it is:** the gem5 O3 (`ArmO3CPU`) configuration every agentic and
 SPEC run uses, `configs/garfield/arm/neoverse_v2.py`: a fork-owned copy of
 upstream `configs/common/cores/arm/neoverse_v2.py` (copied 2026-06-27 for
-Garfield), modelled on public Neoverse V2 / Graviton4 descriptions. Local
-changes against upstream: LRU replacement in the L1s (was RRIP), BOP
-prefetcher moved from L1D to L2, L1 TLBs connected to the L2 TLB
+Garfield, resynced with gem5 v26 on 2026-12-11:
+[[2026-12-11-neoverse-v2-v26-resync]]), modelled on public Neoverse V2 /
+Graviton4 descriptions. Local changes against upstream: LRU replacement
+in the L1s (was RRIP), BOP prefetcher moved from L1D to L2, the optional
+L3, FUs for `SimdPredAlu` and `Bf16Cvt` (missing upstream; an op class
+with no FU stalls O3), L1 TLBs connected to the L2 TLB
 ([[l2-tlb-disconnected]]), and the limit-study variants below. The config
 file is authoritative; numbers in older reports that disagree with it are
 wrong ([[garfield-overview]]).
@@ -30,7 +33,8 @@ wrong ([[garfield-overview]]).
 | ROB | **320** entries |
 | LQ / SQ | 175 / 80 |
 | physical int / FP registers | 213 / 188 |
-| issue queues | 9 (`Neoverse_V2_IQ0..8`): 4 × 22, 2 × 28, 3 × 16 entries |
+| issue queues | 9 (`Neoverse_V2_IQ0..8`): 4 × 22, 2 × 28, 3 × 16 entries; `LeastLoaded` insertion (since 2026-12-11; was `FirstMatch`) |
+| FU latencies | gem5 v26's (since 2026-12-11), e.g. simple and complex `IntAlu` 1, `IntMult` 2, load `MemRead` 4, store `MemWrite` 1; see the config |
 | memory dependence | StoreSets (LFST 1024, SSIT 1024) |
 | trap latency | 13 cycles |
 
@@ -51,8 +55,8 @@ Private per core (`NeoverseV2CacheHierarchy`, a classic
 
 | level | size | assoc | latency (tag/data/response) | MSHRs | replacement | prefetchers |
 |---|---|---|---|---|---|---|
-| L1I | 64 KiB | 8 | 2/2/2 | 12 | LRU | FDP (fetch-directed, from the FTQ) + tagged (degree 2) |
-| L1D | 64 KiB | 8 | 4/4/4 | 12 | LRU | Stride (degree 8) + SMS |
+| L1I | 64 KiB | 8 | 2/2/2 | 16 (12 before 2026-12-11) | LRU | FDP (fetch-directed, from the FTQ) + tagged (degree 2) |
+| L1D | 64 KiB | 8 | 4/4/4 | 16 (12 before 2026-12-11) | LRU | Stride (degree 8) + SMS |
 | L2 | 2 MiB | 8 | 11/11/11 | 96 | BRRIP | BOP (degree 1) |
 | MMU cache | 8 KiB | 4 | 1/1/1 | 20 | LRU | – |
 | L3 (`--enable-l3` only) | 36 MiB shared | 18 | 32/32/32 | 128 | BRRIP | – |
@@ -68,8 +72,8 @@ extra cycles. The 18 ways are not published: they are chosen to give
 which in gem5 is `clusivity = "mostly_incl"`: it is filled on misses and
 its evictions do not invalidate the L2s. The MMU cache sits in front of the L2 for page-table
 walks. Values checked against a baseline sweep's `config.ini`
-(2026-10-29). The indirect predictor is `SimpleIndirectPredictor`, 256
-sets × 2 ways. TLBs: [[tlb-hierarchy]] (48-entry L1 iTLB and dTLB, 2,048-entry
+(2026-10-29). The indirect predictor is ITTAGE since 2026-12-11 (before,
+`SimpleIndirectPredictor`, 256 sets × 2 ways). TLBs: [[tlb-hierarchy]] (48-entry L1 iTLB and dTLB, 2,048-entry
 8-way shared L2 TLB, zero-latency L2 hits).
 
 ## Switches (`sim_opts.py`, shared by `virt_run.py`, `fs_run.py`, `se_run.py`)

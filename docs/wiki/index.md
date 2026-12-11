@@ -1,7 +1,7 @@
 ---
 type: meta
 status: current
-updated: 2026-12-07
+updated: 2026-12-11
 ---
 
 # Index
@@ -69,6 +69,7 @@ Human-facing outputs: [[publish]].
 - [[2026-12-01-switch-causes]]: every context switch of the traced fe8-l1i1 baseline by kind (thread, spawn, exec, end, returning, kernel thread) and cause (voluntary, yield, exit, time slice, wakeup by a task or an interrupt) from the PC trace; infra excluded (66% of switches): thread 54%, kernel thread 31%, process 15%; interrupts cause 7%
 - [[2026-12-01-kernel-mode-breakdown]]: kernel instructions and cycles by exception (system call by name, page fault, interrupt, switch path, kernel thread) from the PC trace's commit ticks; infra and idle excluded: kernel 14.5% of instructions, 17.6% of cycles, 5–59% per task; system calls 11.7%, faults 4.1% of cycles; who makes the system calls: OpenCode's git snapshots 47% of system-call cycles, tools 38%, OpenCode 14%
 - [[2026-12-09-v26-merge-check]]: perfect-cache and front-end flags after the gem5 v26 merge, one 10M gin-2121 window against the old sweeps: flag effects and summaries unchanged where the guest schedule matches; BTB duplicate fix −14 to −17% BTB-miss mispredicts; IPC +5–8%; checkpoints need upgrading and `QEMU_Virt` a PCI port
+- [[2026-12-11-neoverse-v2-v26-resync]]: the Neoverse V2 config resynced with gem5 v26's stock model (FU latencies, ITTAGE, `LeastLoaded` IQ, 16 L1 MSHRs) plus our changes; one 10M gin-2121 window: IPC +2–5% where the schedule matches, flag effects unchanged, fewer machine clears, more memory-bound
 - [[2026-12-03-switch-state-retention]]: *(design)* would saving a thread's front-end state (L1I, BTB, predictor, RAS, iTLB) at switch-out and restoring it at switch-in pay? Three gated phases (offline model on the PC traces, gem5 oracle, realistic mechanism); first look: 97% of OpenCode switch-ins are returning threads, median slice 22K instructions after 73K away; private-vs-shared LRU is the wrong counterfactual; rubocop: 90–97% of the code a returning OpenCode thread runs it ran before, but mostly in older slices, not the previous one (`switch_footprint.py`); all 27 tasks: OpenCode's first 16K instructions after switch-in take 36% of their user code from the previous slice, 83% from the last 8, 4% new; BTB misses over the suite: 88% on branches taken before, mostly last taken in older slices, 63% beyond a 12K LRU's reach, few right after switch-in; OpenCode's last 4 slices hold 5.8K distinct taken branches for at most 37% of its misses
 - [[2026-11-12-spec-400m-sweeps]]: SPEC counterparts of the 16 agentic limit-study and front-end configurations at 400M (stamp 20261112-1720, 6 of 16 done): perfect L1D SPEC +47% vs agentic +43%; perfect L2 +37% vs +48%; perfect L1I and TLB still agentic-only; memory-bound underestimates both
 - [[2026-11-13-no-prefetch-cache-hierarchy]]: every cache prefetcher off (`--disable-prefetch`, decoupled front end kept) at width 8 with a 1-cycle L1I, agentic 1B + SPEC 400M (stamp 20261113-1805): IPC −22% SPEC, −18% agentic; where instruction and data accesses are served from and AMAT by level (in flight is the largest data part); L1D blocked up to 82% of cycles (ocio); first reading only
