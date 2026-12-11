@@ -20,7 +20,10 @@ Graviton4 descriptions. Local changes against upstream: LRU replacement
 in the L1s (was RRIP), BOP prefetcher moved from L1D to L2, the optional
 L3, FUs for `SimdPredAlu` and `Bf16Cvt` (missing upstream; an op class
 with no FU stalls O3), L1 TLBs connected to the L2 TLB
-([[l2-tlb-disconnected]]), and the limit-study variants below. The config
+([[l2-tlb-disconnected]]), fetch/decode width 8 and a 1-cycle L1I
+(defaults since 2026-12-11; before, the `fe8-l1i1` flags), a 4-cycle
+L1D load-to-use ([[2026-12-11-load-to-use-latency]]), and the
+limit-study variants below. The config
 file is authoritative; numbers in older reports that disagree with it are
 wrong ([[garfield-overview]]).
 
@@ -29,12 +32,12 @@ wrong ([[garfield-overview]]).
 | | value |
 |---|---|
 | clock | 3 GHz (`--clk-freq`, default) |
-| fetch / decode / rename / dispatch / issue / writeback / commit width | 6 / 6 / 8 / 8 / 8 / 8 / 8 (fetch and decode count micro-ops, not instructions: [[2026-11-05-front-end-width]]) |
+| fetch / decode / rename / dispatch / issue / writeback / commit width | 8 / 8 / 8 / 8 / 8 / 8 / 8 (fetch and decode count micro-ops, not instructions: [[2026-11-05-front-end-width]]; 6 / 6 before 2026-12-11, when `--front-end-width 8` became the default) |
 | ROB | **320** entries |
 | LQ / SQ | 175 / 80 |
 | physical int / FP registers | 213 / 188 |
 | issue queues | 9 (`Neoverse_V2_IQ0..8`): 4 × 22, 2 × 28, 3 × 16 entries; `LeastLoaded` insertion (since 2026-12-11; was `FirstMatch`) |
-| FU latencies | gem5 v26's (since 2026-12-11), e.g. simple and complex `IntAlu` 1, `IntMult` 2, load `MemRead` 4, store `MemWrite` 1; see the config |
+| FU latencies | gem5 v26's (since 2026-12-11), e.g. simple and complex `IntAlu` 1, `IntMult` 2, store `MemWrite` 1; see the config. Load `MemRead` is 1 (v26's 4 before the recalibration): it adds to the L1D hit, so load-to-use is 1 + 3 = 4 cycles for integer and FP loads, as on the real core. `FloatMemRead` is unused on Arm ([[2026-12-11-load-to-use-latency]]) |
 | memory dependence | StoreSets (LFST 1024, SSIT 1024) |
 | trap latency | 13 cycles |
 
@@ -55,8 +58,8 @@ Private per core (`NeoverseV2CacheHierarchy`, a classic
 
 | level | size | assoc | latency (tag/data/response) | MSHRs | replacement | prefetchers |
 |---|---|---|---|---|---|---|
-| L1I | 64 KiB | 8 | 2/2/2 | 16 (12 before 2026-12-11) | LRU | FDP (fetch-directed, from the FTQ) + tagged (degree 2) |
-| L1D | 64 KiB | 8 | 4/4/4 | 16 (12 before 2026-12-11) | LRU | Stride (degree 8) + SMS |
+| L1I | 64 KiB | 8 | 1/1/1 (2/2/2 before 2026-12-11; see [[2026-11-03-perfect-l1i]]) | 16 (12 before 2026-12-11) | LRU | FDP (fetch-directed, from the FTQ) + tagged (degree 2) |
+| L1D | 64 KiB | 8 | 3/3/4 (4/4/4 before 2026-12-11) | 16 (12 before 2026-12-11) | LRU | Stride (degree 8) + SMS |
 | L2 | 2 MiB | 8 | 11/11/11 | 96 | BRRIP | BOP (degree 1) |
 | MMU cache | 8 KiB | 4 | 1/1/1 | 20 | LRU | – |
 | L3 (`--enable-l3` only) | 36 MiB shared | 18 | 32/32/32 | 128 | BRRIP | – |
@@ -89,9 +92,10 @@ walks. Values checked against a baseline sweep's `config.ini`
 | `--perfect-tlb` | every demand TLB miss of the O3 core is served by a zero-time functional walk (`ArmMMU.perfect_tlb`), so translations always hit, cold and post-`TLBI` misses included; prefetch translations still drop on a miss; counted in `mmu.perfectWalks`; exclusive with `--infinite-tlb`. See [[2026-11-02-perfect-l2]] |
 | `--cache-scale N` (1, 2, 4, 8, 16) | multiplies the L1I, L1D and L2 sizes by N (more sets; associativity and latencies unchanged); first used in [[2026-10-23-rubocop-15g-cache-btb-tlb]] |
 | `--perfect-l2` (`--perfect-l2-cycles N`, default 11) | no L2 and no per-core L2 crossbar: the L1s and MMU cache sit on a membus timed like the L2 crossbar, in front of a `SimpleMemory` of N core cycles, so every L1 miss costs an L2 hit, cold misses included; replaces `--mem-type`. See [[2026-11-02-perfect-l2]] |
-| `--perfect-l1i` (`--perfect-l1i-cycles N`, default 2) | O3 fetch reads every fetch block functionally and delivers it after N cycles (`perfectICache`), so the L1I always hits, cold misses included; the caches see no instruction traffic, so data gets the whole L2; the FDP prefetcher is detached, the decoupled front end stays on; counted in `fetch.perfectICacheReads`. See [[2026-11-03-perfect-l1i]] |
+| `--perfect-l1i` (`--perfect-l1i-cycles N`, default the L1I hit latency: 1, 2 before 2026-12-11) | O3 fetch reads every fetch block functionally and delivers it after N cycles (`perfectICache`), so the L1I always hits, cold misses included; the caches see no instruction traffic, so data gets the whole L2; the FDP prefetcher is detached, the decoupled front end stays on; counted in `fetch.perfectICacheReads`. See [[2026-11-03-perfect-l1i]] |
 | `--enable-l3` (`--l3-size`, `--l3-assoc`) | adds the shared L3 above (default 36MiB, 18 ways). Size / (64 B × ways) must be a power of two: with 18 ways use 9, 18, 36 or 72MiB, or also set `--l3-assoc`. Not scaled by `--cache-scale`; rejected with `--perfect-l2` (2026-12-07) |
-| `--front-end-width N` | sets `fetchWidth` and `decodeWidth` to N micro-ops (default 6). gem5 cracks at fetch, so at 6 rename (8) never fills. See [[2026-11-05-front-end-width]] |
+| `--front-end-width N` | sets `fetchWidth` and `decodeWidth` to N micro-ops (default 8 since 2026-12-11, 6 before). gem5 cracks at fetch, so at 6 rename (8) never fills. See [[2026-11-05-front-end-width]] |
+| `--l1i-cycles N` | sets the real L1I's tag, data and response latency (default 1 since 2026-12-11, 2 before). See [[2026-11-03-perfect-l1i]] |
 | `--clk-freq`, `--mem-type`, `--mem-size` | clock, DRAM preset, guest RAM (must match the checkpoint) |
 | `--progress-interval` | heartbeat with IPC and KIPS; always use `10kHz` on restores |
 

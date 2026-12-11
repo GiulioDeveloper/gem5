@@ -1,7 +1,7 @@
 ---
 type: entity
 status: current
-updated: 2026-11-17
+updated: 2026-12-11
 sources:
   - analysis_scripts/tasktrace/window_view.py
   - analysis_scripts/tasktrace/sweep_summary.py
@@ -139,6 +139,7 @@ The served-from rows add up to 100% and the AMAT parts to AMAT.
 - **Atomics, load-exclusives and software prefetches** are not demand accesses at the L1D and are not in `A` (1.1M atomic hits against 365.9M demand hits in gin-2121).
 - **AMAT is not pipeline cost.** Misses overlap. A store accesses the cache after it commits, so its wait holds a store-queue entry, not the pipeline; loads and stores are in one data bar.
 - **Translation time** (TLB misses, page walks) is before the access and not in it.
+- **The load FU latency** (`MemRead` opLat, 1 cycle since 2026-12-11) is before the access and not in it: a load's L1D hit counts 3 cycles in AMAT and costs 4 in the pipeline (4 and 8 between the v26 resync and the recalibration) ([[2026-12-11-load-to-use-latency]]).
 - **With a perfect L1** the side has no accesses and shows N/A. With a perfect L2 the parts of the new misses show N/A; the L1 shares and the AMAT total remain.
 
 ## Memory

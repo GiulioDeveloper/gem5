@@ -133,9 +133,9 @@ def add_common_args(
         type=int,
         default=None,
         help="Set fetchWidth and decodeWidth (micro-ops per cycle; gem5 "
-        "cracks macro-ops at fetch). Default: the NeoverseV2 config, 6. "
-        "8 matches rename and V2's MOP-cache delivery rate "
-        "(docs/wiki/experiments/2026-11-05-front-end-width.md).",
+        "cracks macro-ops at fetch). Default: the NeoverseV2 config, "
+        f"{NeoverseV2.decodeWidth}, which matches rename and V2's MOP-cache "
+        "delivery rate (docs/wiki/experiments/2026-11-05-front-end-width.md).",
     )
     machine.add_argument(
         "--enable-l3",

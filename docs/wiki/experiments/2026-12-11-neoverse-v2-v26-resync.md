@@ -28,7 +28,11 @@ changes since then were merged into it with a three-way merge
 Upstream v26 brings:
 - functional-unit latencies, mostly lower: complex-int `IntAlu` 3 → 1,
   `IntMult` 4 → 2, most SIMD/FP ops;
-- load FU `MemRead` 2 → 4 (`FloatMemRead` 6), store `MemWrite` 2 → 1;
+- load FU `MemRead` 2 → 4 (`FloatMemRead` 6, unused on Arm), store
+  `MemWrite` 2 → 1. In gem5 this comes on top of the L1D hit, so
+  load-to-use went from 6 to 8 cycles. Recalibrated later the same day
+  to `MemRead` 1 + L1D 3 = 4 cycles, so the IPCs on this page are not
+  the current baseline ([[2026-12-11-load-to-use-latency]]);
 - FUs for the reduction, BF16, crypto, `SimdDiv` and `FloatMultAcc` op
   classes, replacing the ones we had added;
 - ITTAGE as the indirect predictor (was `SimpleIndirectPredictor`);

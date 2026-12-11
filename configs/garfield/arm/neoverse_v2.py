@@ -49,6 +49,9 @@
 #   - Optional shared L3 (the L3 class below; off unless --enable-l3).
 #   - FUs for SimdPredAlu and Bf16Cvt, which upstream's FP pool omits.
 #   - Limit-study BTB and L2 TLB classes, and the L2 TLB wiring.
+#   - Fetch and decode width 8 (was 6) and a 1-cycle L1I (was 2).
+#   - Load FU MemRead 1 (was 4) and L1D tag/data latency 3 (was 4):
+#     4-cycle L1D load-to-use, as measured on a real Neoverse V2.
 # -----------------------------------------------------------------------
 
 from m5.objects import *
@@ -163,7 +166,10 @@ class Neoverse_V2_FP_FUP(FUPool):
 # Load/Store Unit
 class NeoverseV2_Load(FUDesc):
     opList = [
-        OpDesc(opClass="MemRead", opLat=4),
+        # The L1D hit latency adds to this: MemRead 1 + L1D 3 gives the
+        # 4-cycle load-to-use measured on a real Neoverse V2. Arm emits
+        # no FloatMemRead op, so FP loads use MemRead too.
+        OpDesc(opClass="MemRead", opLat=1),
         OpDesc(opClass="FloatMemRead", opLat=6),
     ]
 
@@ -349,10 +355,12 @@ class NeoverseV2(ArmO3CPU):
     commitToIEWDelay = 1
 
     # Pipeline widths and delays
-    fetchWidth = 6
+    # 8, not upstream's 6: matches rename and V2's MOP-cache delivery
+    # rate (docs/wiki/experiments/2026-11-05-front-end-width.md).
+    fetchWidth = 8
     fetchBufferSize = 64
     fetchToDecodeDelay = 3
-    decodeWidth = 6
+    decodeWidth = 8
     decodeToRenameDelay = 2
     renameWidth = 8
     renameToIEWDelay = 1
@@ -420,6 +428,13 @@ class L1I(L1Cache):
     mshrs = 16
     size = "64KiB"
     assoc = 8
+    # 1-cycle hit, not upstream's 2: gem5's fetch waits for each new
+    # line, which a real decoupled front end hides by reading ahead; the
+    # 1-cycle hit stands for that pipelined I-cache
+    # (docs/wiki/experiments/2026-11-03-perfect-l1i.md).
+    tag_latency = 1
+    data_latency = 1
+    response_latency = 1
     is_read_only = True
 
 
@@ -428,8 +443,9 @@ class L1D(L1Cache):
     mshrs = 16
     size = "64KiB"
     assoc = 8
-    tag_latency = 4
-    data_latency = 4
+    # Hit latency is max(tag, data) = 3; see the MemRead FU above.
+    tag_latency = 3
+    data_latency = 3
     response_latency = 4
     write_buffers = 16
     prefetcher = MultiPrefetcher(

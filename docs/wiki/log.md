@@ -1574,3 +1574,33 @@ LRU L1s, BOP in the L2, the L3, the limit-study BTB/TLB and the
 `SimdPredAlu`/`Bf16Cvt` FUs upstream lacks; the "predates v26" warning
 removed. New [[2026-12-11-neoverse-v2-v26-resync]] (14 configs on one
 10M window, 4 SPEC restores); [[neoverse-v2]] and [[index]] updated.
+
+## [2026-12-11] ingest | Load-to-use latency measured
+User's request: measure the L1D load-to-use latency for several `MemRead`
+and `FloatMemRead` values. New [[2026-12-11-load-to-use-latency]]: SE
+pointer chase gives `MemRead` + 4 cycles exactly (8 with v26's value),
+the same for FP loads; `FloatMemRead` is never used by the Arm ISA.
+Notes added to [[2026-12-11-neoverse-v2-v26-resync]], [[neoverse-v2]]
+and [[metric-definitions]] (AMAT leaves out the FU latency).
+Added a comparison on the host i9-14900 (x86 port of the kernel, perf
+cycles): integer load-to-use 5 on a P-core, 3 on an E-core.
+
+## [2026-12-11] change | L1D load-to-use recalibrated to 4 cycles
+User's request, after measuring 4 cycles on a real Neoverse V2: `MemRead`
+4 → 1 and L1D tag/data latency 4 → 3 in `neoverse_v2.py`. The pointer
+chase now gives 4 cycles. Six SPEC windows (10M, same code): IPC +7.3%
+geomean (−0.8 to +17.7%). gin-2121 with a perfect L1D: +21%; base and
+`fe8-l1i1` ran different guest code, so their +17% and +4% are not
+clean. Store-to-load forwarding is now 1 cycle (too fast; not
+modelled). Updated [[2026-12-11-load-to-use-latency]], [[neoverse-v2]]
+and [[2026-12-11-neoverse-v2-v26-resync]] (its IPCs are no longer the
+baseline).
+
+## [2026-12-11] change | Width 8 and 1-cycle L1I become the model defaults
+User's request: the `fe8-l1i1` configuration (`--front-end-width 8
+--l1i-cycles 1`) is now the default of `neoverse_v2.py` (fetch/decode
+width 8, L1I latency 1/1/1). The options stay as overrides, since older
+study launch scripts pass them; `--perfect-l1i-cycles` now defaults to
+1. A SPEC window with no flags gives stats identical to one with the
+two flags. From now on, "base" means what `fe8-l1i1` meant, with the
+4-cycle load-to-use. Updated [[neoverse-v2]].
