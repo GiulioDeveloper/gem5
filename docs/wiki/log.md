@@ -1713,3 +1713,10 @@ ran). 22 jobs held after a failed launch survived the first `scancel`.
 Job names now come from `JOB_PREFIX` (default `agentic`):
 `agentic:<name>@<cpt>`, `agentic:summary`. [[slurm-cluster]] updated;
 `cluster-sweeps-guide` rebuilt locally ([[publish]]).
+
+## [2026-12-12] ingest | First full cluster sweep relaunched
+Sweep `20261212-183122` at `0581664ab0`: all 322 checkpoints, default
+model, 50M warm-up + 1B / 400M detailed, 12 h limit on `cpu_part`,
+memory from the pilot, jobs named `agentic:<name>@<cpt>`. A minute after
+submission all 322 were running; summary job 15831480 waits on them.
+[[slurm-cluster]] updated.

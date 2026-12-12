@@ -145,7 +145,10 @@ sweep yet at the time. **First full sweep** `20261212-182142`, launched
 2026-12-12 at commit `316ee8fa4f`: all 322 checkpoints, default model,
 50M warm-up + 1B (agentic) / 400M (SPEC), 12 h limit, memory from the
 pilot (6–36 GB); cancelled minutes later by the user to rename the
-jobs (**cancelled first sweep**, below), its folder deleted. Usage and the per-file table are in
+jobs (**cancelled first sweep**, below), its folder deleted. Relaunched
+as **`20261212-183122`** at `0581664ab0` with the same settings and
+`agentic:` job names: 322 running a minute after submission (summary
+job 15831480). Usage and the per-file table are in
 `cluster_scripts/README.md`.
 The scripts are independent of the local sweep scripts (user's choice):
 they reuse only the analysis scripts and `pc-trace-lib.sh`.
@@ -273,7 +276,7 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
 
 ## Open
 
-- The first full sweep (322 runs, `20261212-182142`, running): when it
+- The first full sweep (322 runs, `20261212-183122`, running): when it
   ends, check for runs stopped at the 12 h limit, and compare each checkpoint's 20M peak with its full-window peak and
   revisit the 1.5 margin.
 - A job that cannot create its node-local folder dies with a bare shell
