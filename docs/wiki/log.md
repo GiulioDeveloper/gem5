@@ -1704,3 +1704,12 @@ checkpoints (132 agentic, 190 SPEC), default model, 50M warm-up + 1B /
 GB). The cluster clone's `cluster.conf` lost the old time settings and
 gained `TIME_LIMIT`. At submission 300 jobs were running. [[slurm-cluster]]
 updated.
+
+## [2026-12-12] change | First cluster sweep cancelled; jobs named agentic:
+User's request: sweep `20261212-182142` cancelled minutes after launch
+because of its job names (`giulio:<name>@<cpt>`), and its folder and
+submit log deleted (`mem_peaks.tsv` untouched; the summary job never
+ran). 22 jobs held after a failed launch survived the first `scancel`.
+Job names now come from `JOB_PREFIX` (default `agentic`):
+`agentic:<name>@<cpt>`, `agentic:summary`. [[slurm-cluster]] updated;
+`cluster-sweeps-guide` rebuilt locally ([[publish]]).

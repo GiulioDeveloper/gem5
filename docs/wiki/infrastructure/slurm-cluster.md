@@ -144,7 +144,8 @@ agentic and one SPEC checkpoint (**first cluster test**, below); no full
 sweep yet at the time. **First full sweep** `20261212-182142`, launched
 2026-12-12 at commit `316ee8fa4f`: all 322 checkpoints, default model,
 50M warm-up + 1B (agentic) / 400M (SPEC), 12 h limit, memory from the
-pilot (6–36 GB); running. Usage and the per-file table are in
+pilot (6–36 GB); cancelled minutes later by the user to rename the
+jobs (**cancelled first sweep**, below), its folder deleted. Usage and the per-file table are in
 `cluster_scripts/README.md`.
 The scripts are independent of the local sweep scripts (user's choice):
 they reuse only the analysis scripts and `pc-trace-lib.sh`.
@@ -181,6 +182,10 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
 - **Longer windows than the local sweeps** (user's choice, 2026-12-12):
   50M warm-up, 1B detailed agentic, 400M SPEC (local `sweep.sh`: 20M,
   400M, 200M).
+- **Job names** `<JOB_PREFIX>:<name>@<cpt>` and `<JOB_PREFIX>:summary`,
+  `JOB_PREFIX` = `agentic` by default (user's choice, 2026-12-12; they
+  were `<RUN_USER>:...`). The account is shared, so `squeue -u rahbera`
+  lists other people's jobs too: filter on the prefix.
 - **Stats compressed by default** (`COMPRESS_STATS=1`, unlike
   `sweep.sh`; user's choice): a 400M window's `stats.txt` is about
   640 MB, about 75x larger than `stats.tsv.zst` ([[run-output-compression]]),
@@ -245,6 +250,13 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
   run Ubuntu 26.04.1, glibc 2.43, with the system `libpython3.14` the
   build links to, like kratos14/16/18 where runs completed: the binary
   built on `kratos18` runs on every node type in `cpu_part`.
+- **cancelled first sweep** (2026-12-12, `20261212-182142`): `scancel`
+  of the summary job, then of the 322 run jobs from `jobs.tsv`. 22 of
+  them (core-11870 to fmt-3901) were left `PENDING`, reason "launch
+  failed requeued held", and needed a second `scancel`. The cancelled
+  jobs' node-local folders were left: `run_one.sbatch` traps only
+  `USR1`, and the next job on each node deletes folders of job ids Slurm
+  no longer knows, before its free-space check.
 - **time projection** (2026-12-12): each pilot run's detailed speed from
   the `hostSeconds` and `simInsts` of its 100 stats blocks (start-up
   excluded), scaled to 1.05B (agentic) and 450M (SPEC) instructions.
@@ -270,5 +282,7 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
 - Report the `safari-nexus1:/mnt/local/rahbera` owner (uid 513015) to
   Rahul or the admins.
 - tcmalloc for the cluster build.
+- After `scancel`, check `squeue` again: jobs caught at launch can be
+  requeued held and survive the first cancel (**cancelled first sweep**).
 - A status script (`squeue` plus the `done` markers until then), and the
   equal-weight combination of a task's checkpoints.

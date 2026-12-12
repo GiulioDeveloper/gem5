@@ -34,6 +34,8 @@ GEM5=build/ARM/gem5.opt
 # measured ones MEM_MARGIN x their peak + MEM_EXTRA_MB.
 PARTITION=cpu_part
 TIME_LIMIT=12:00:00
+# Slurm job names: <JOB_PREFIX>:<name>@<cpt>, and <JOB_PREFIX>:summary.
+JOB_PREFIX=agentic
 DEFAULT_MEM_GB=32
 MEM_MARGIN=1.5
 MEM_EXTRA_MB=1024

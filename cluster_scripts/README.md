@@ -27,7 +27,7 @@ CPTS=first ONLY="gin-2121 721.gcc_r" AGENTIC_DET=10000000 \
     cluster_scripts/submit_sweep.sh                # a small one
 EXTRA="--disable-fdp" BASELINE=runs/sweep/<stamp> cluster_scripts/submit_sweep.sh
 cluster_scripts/submit_sweep.sh runs/sweep/<stamp> # resume: resubmit what is not done
-squeue -u $USER                                    # watch
+squeue -u $USER -o '%i %j %T' | grep agentic:     # watch (JOB_PREFIX)
 ```
 
 The settings are those of `run_scripts/tasktrace/sweep.sh` (`SETTLE`,

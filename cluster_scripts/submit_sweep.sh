@@ -90,7 +90,7 @@ echo "$((${#ALL[@]} - ${#TODO[@]})) of ${#ALL[@]} runs already done in $BASE"
 CPUS=1
 [ "$PC_TRACE" = 1 ] && CPUS=2   # gem5 and the PC trace reducer
 sbatch_cmd() {   # suite name cpt mem_mb time partition
-    echo sbatch --parsable -J "$RUN_USER:$2@$3" -p "$6" \
+    echo sbatch --parsable -J "$JOB_PREFIX:$2@$3" -p "$6" \
         -c "$CPUS" --mem="${4}M" --time="$5" --signal=B:USR1@600 \
         -D "$REPO" -o "$BASE/slurm/%j-$1-$2@$3.out" \
         cluster_scripts/run_one.sbatch "$BASE" "$1" "$2" "$3"
@@ -170,7 +170,7 @@ echo "submitted ${#IDS[@]} runs into $BASE"
 [ ${#IDS[@]} -gt 0 ] || exit 1
 
 dep=$(IFS=:; echo "${IDS[*]}")
-sid=$(sbatch --parsable -J "$RUN_USER:summary" -p "$PARTITION" -c 1 \
+sid=$(sbatch --parsable -J "$JOB_PREFIX:summary" -p "$PARTITION" -c 1 \
     --mem=32G --time=06:00:00 --dependency="afterany:$dep" \
     -D "$REPO" -o "$BASE/slurm/%j-summary.out" \
     cluster_scripts/summarize.sbatch "$BASE") || die "summary job not submitted"

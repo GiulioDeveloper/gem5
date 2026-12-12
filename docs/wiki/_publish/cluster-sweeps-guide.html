@@ -218,6 +218,7 @@ export PYTHONPATH=/mnt/galactica/$USER/&lt;you&gt;/tools/scons
 <tr><td><code>GEM5</code></td><td>The binary, relative to the clone.</td><td><code>build/ARM/gem5.opt</code></td></tr>
 <tr><td><code>PARTITION</code></td><td>The partition every job goes to.</td><td><code>cpu_part</code></td></tr>
 <tr><td><code>TIME_LIMIT</code></td><td>Time limit of every run, within the partition's (1 day on <code>cpu_part</code>).</td><td><code>12:00:00</code></td></tr>
+<tr><td><code>JOB_PREFIX</code></td><td>Start of every job name: <code>&lt;JOB_PREFIX&gt;:&lt;name&gt;@&lt;cpt&gt;</code>, and <code>&lt;JOB_PREFIX&gt;:summary</code>.</td><td><code>agentic</code></td></tr>
 <tr><td><code>DEFAULT_MEM_GB</code></td><td>Memory for a task never measured.</td><td><code>32</code></td></tr>
 <tr><td><code>PY</code>, <code>PY_PLOT</code></td><td>System Python for the analyses; an optional Python with matplotlib for the summary's PDF figures.</td><td><code>/usr/bin/python3</code>, empty</td></tr>
 </tbody></table></div>
