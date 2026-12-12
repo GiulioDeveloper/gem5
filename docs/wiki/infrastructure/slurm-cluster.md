@@ -141,7 +141,11 @@ down.
 
 Written 2026-12-11, tested locally and then on the cluster with one
 agentic and one SPEC checkpoint (**first cluster test**, below); no full
-sweep yet. Usage and the per-file table are in `cluster_scripts/README.md`.
+sweep yet at the time. **First full sweep** `20261212-182142`, launched
+2026-12-12 at commit `316ee8fa4f`: all 322 checkpoints, default model,
+50M warm-up + 1B (agentic) / 400M (SPEC), 12 h limit, memory from the
+pilot (6–36 GB); running. Usage and the per-file table are in
+`cluster_scripts/README.md`.
 The scripts are independent of the local sweep scripts (user's choice):
 they reuse only the analysis scripts and `pc-trace-lib.sh`.
 
@@ -257,8 +261,8 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
 
 ## Open
 
-- The first full sweep (322 runs), sized from the **memory pilot**; then
-  compare each checkpoint's 20M peak with its full-window peak and
+- The first full sweep (322 runs, `20261212-182142`, running): when it
+  ends, check for runs stopped at the 12 h limit, and compare each checkpoint's 20M peak with its full-window peak and
   revisit the 1.5 margin.
 - A job that cannot create its node-local folder dies with a bare shell
   error and no `failed` marker (**nexus folder owner**): it should write

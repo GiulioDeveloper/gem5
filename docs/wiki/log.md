@@ -1696,3 +1696,11 @@ SPEC detailed instructions. 4 h was first chosen; a projection from the
 pilot's per-block speeds puts 14 agentic runs past it (max about
 380 min), so the default is 12 h. [[slurm-cluster]] and [[index]]
 updated; `cluster-sweeps-guide` rebuilt ([[publish]]).
+
+## [2026-12-12] ingest | First full cluster sweep launched
+Sweep `20261212-182142` on the cluster, at `316ee8fa4f`: all 322
+checkpoints (132 agentic, 190 SPEC), default model, 50M warm-up + 1B /
+400M detailed, 12 h limit on `cpu_part`, memory from the pilot (6–36
+GB). The cluster clone's `cluster.conf` lost the old time settings and
+gained `TIME_LIMIT`. At submission 300 jobs were running. [[slurm-cluster]]
+updated.
