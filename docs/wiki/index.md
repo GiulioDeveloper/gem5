@@ -47,7 +47,7 @@ Human-facing outputs: [[publish]].
 - [[btb-miss-trace]]: `--btb-miss-trace`, one record per committed taken branch the BTB missed (commit tick, BTB history: cold/evicted, evictor); `btb_miss_origin.py` matches it to the PC trace and classes each miss by where the branch was taken before
 - [[long-runs]]: multi-billion-instruction runs: launch, compaction, stall split, checks, multi-config and per-process analysis
 - [[run-output-compression]]: `COMPRESS_STATS` (stats table) and `PC_TRACE` (compact PC trace) for every launcher and sweep
-- [[slurm-cluster]]: running sweeps on the SAFARI Slurm cluster (`kratos`): account, v26-upgraded checkpoint mirrors, partition limits, the gem5 build (system Python, clean job environment), and `cluster_scripts/` (one job per checkpoint on node-local disk, memory and time sized from a cluster-only measurements file, stats compressed by default); tested on the cluster with two checkpoints, no full sweep yet
+- [[slurm-cluster]]: running sweeps on the SAFARI Slurm cluster (`kratos`): account, v26-upgraded checkpoint mirrors, partition limits, the gem5 build (system Python, clean job environment), and `cluster_scripts/` (one job per checkpoint on node-local disk, memory sized from a cluster-only measurements file, one 12 h time limit, stats compressed by default); memory pilot done, first full sweep launched 2026-12-12
 
 ## Experiments
 

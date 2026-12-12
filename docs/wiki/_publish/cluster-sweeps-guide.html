@@ -216,8 +216,8 @@ export PYTHONPATH=/mnt/galactica/$USER/&lt;you&gt;/tools/scons
 <tr><td><code>SWEEP_ROOT</code></td><td>Where new sweeps go.</td><td><code>$REPO/runs/sweep</code></td></tr>
 <tr><td><code>AGENTIC_CKPTS</code>, <code>SPEC_CKPTS</code></td><td>The upgraded checkpoint roots.</td><td>the mirrors above</td></tr>
 <tr><td><code>GEM5</code></td><td>The binary, relative to the clone.</td><td><code>build/ARM/gem5.opt</code></td></tr>
-<tr><td><code>PARTITION</code>, <code>PARTITION_MAX_MIN</code>, <code>PARTITION_LONG</code></td><td>The partition, its time limit in minutes, and the partition for runs longer than that.</td><td><code>cpu_part</code>, <code>1440</code>, <code>high_latency</code></td></tr>
-<tr><td><code>TIME_AGENTIC</code>, <code>TIME_SPEC</code></td><td>Time limit for a checkpoint never measured.</td><td><code>12:00:00</code>, <code>08:00:00</code></td></tr>
+<tr><td><code>PARTITION</code></td><td>The partition every job goes to.</td><td><code>cpu_part</code></td></tr>
+<tr><td><code>TIME_LIMIT</code></td><td>Time limit of every run, within the partition's (1 day on <code>cpu_part</code>).</td><td><code>12:00:00</code></td></tr>
 <tr><td><code>DEFAULT_MEM_GB</code></td><td>Memory for a task never measured.</td><td><code>32</code></td></tr>
 <tr><td><code>PY</code>, <code>PY_PLOT</code></td><td>System Python for the analyses; an optional Python with matplotlib for the summary's PDF figures.</td><td><code>/usr/bin/python3</code>, empty</td></tr>
 </tbody></table></div>
@@ -233,8 +233,8 @@ cluster_scripts/submit_sweep.sh runs/sweep/&lt;stamp&gt; # resume: resubmit what
 <div class="tablewrap"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>SETTLE</code>, <code>WARM</code>, <code>IVL</code></td><td>1, 20M, 200K</td><td>Atomic instructions, O3 warm-up, stats block size.</td></tr>
-<tr><td><code>AGENTIC_DET</code>, <code>SPEC_DET</code></td><td>400M, 200M</td><td>Measured instructions per window.</td></tr>
+<tr><td><code>SETTLE</code>, <code>WARM</code>, <code>IVL</code></td><td>1, 50M, 200K</td><td>Atomic instructions, O3 warm-up, stats block size.</td></tr>
+<tr><td><code>AGENTIC_DET</code>, <code>SPEC_DET</code></td><td>1B, 400M</td><td>Measured instructions per window (longer than the local <code>sweep.sh</code>: 400M, 200M, with 20M warm-up).</td></tr>
 <tr><td><code>CPTS</code></td><td><code>all</code></td><td><code>all</code>, <code>first</code>, or checkpoint ids such as <code>"0 2"</code>.</td></tr>
 <tr><td><code>ONLY</code></td><td>every task</td><td>Task names, or single checkpoints as <code>name@cpt</code>.</td></tr>
 <tr><td><code>EXTRA</code></td><td>none</td><td>Flags for every run, passed to <code>virt_run.py</code> / <code>fs_run.py</code>.</td></tr>
@@ -269,14 +269,13 @@ cluster_scripts/submit_sweep.sh runs/sweep/&lt;stamp&gt; # resume: resubmit what
 <p>A run is one checkpoint, one folder level deep, so <code>sweep_summary.py</code> and <code>sweep_compare.py</code> read cluster sweeps unchanged, with one row per checkpoint. A task's checkpoints are not combined yet; when they are, it will be with equal weights, as there are no SimPoint weights for these SPEC checkpoints.</p>
 
 <h2 id="sizing">Memory and time</h2>
-<p>Every job asks for its own memory and time, from the measurements file:</p>
+<p>Every job asks for its own memory, from the measurements file, and the same time limit, <code>TIME_LIMIT</code> (12 h):</p>
 <div class="tablewrap"><table>
 <thead><tr><th>Request</th><th>Measured checkpoint</th><th>Else: same task</th><th>Else</th></tr></thead>
 <tbody>
 <tr><td>Memory</td><td>peak × 1.5 + 1 GB, in whole GB</td><td>largest peak of its other checkpoints</td><td>32 GB</td></tr>
-<tr><td>Time</td><td>slowest speed × instructions × 1.5, at least 1 hour</td><td>slowest of its other checkpoints</td><td>12 h agentic, 8 h SPEC</td></tr>
 </tbody></table></div>
-<p>A run whose limit exceeds the partition's (1 day on <code>cpu_part</code>) goes to <code>high_latency</code>. The checkpoints of a task have memory images of about the same size (gin-2121 0.45–0.58 GB, docusaurus-9897 3.8–3.9 GB), which is why a task's measured checkpoint stands in for the others.</p>
+<p>The checkpoints of a task have memory images of about the same size (gin-2121 0.45–0.58 GB, docusaurus-9897 3.8–3.9 GB), which is why a task's measured checkpoint stands in for the others.</p>
 <p><strong>The measurements file</strong> (<code>MEM_PEAKS</code>) has one row per checkpoint: the largest peak memory and the slowest minutes per billion simulated instructions, with the date, job, node, sweep and state of the newest job. The values only go up. Only <code>update_mem_peaks.py</code> writes it, under a lock; jobs leave their <code>cluster.rec</code> in the run instead, since many nodes appending to one file on network storage is not safe. Submitting merges the earlier sweeps first. The summary job merges its sweep and reads Slurm's records: a job killed for memory records 1.5 × its request as a lower bound, a job killed at its limit 1.5 × that limit, so a resume asks for more.</p>
 <div class="note"><strong>Requests must be upper bounds.</strong> The cluster runs Slurm without the cgroup plugin (<code>TaskPlugin=task/affinity</code>), so a job's memory is polled, not contained, and the cluster guide warns that a job over its memory can take the node down. Never lower <code>MEM_MARGIN</code> or <code>DEFAULT_MEM_GB</code> to squeeze more jobs in.</div>
 
@@ -288,12 +287,12 @@ tail BASE/slurm/&lt;job&gt;-agentic-gin-2121@0.out</code></pre></div>
 <div class="tablewrap"><table>
 <thead><tr><th>Seen</th><th>Meaning</th><th>What to do</th></tr></thead>
 <tbody>
-<tr><td><code>failed</code>: time limit, N of M blocks</td><td>The window did not finish in time; the speed is recorded.</td><td>Resume: the next request is longer.</td></tr>
+<tr><td><code>failed</code>: time limit, N of M blocks</td><td>The window did not finish within <code>TIME_LIMIT</code>; the speed is recorded.</td><td>Raise <code>TIME_LIMIT</code> in <code>cluster.conf</code>, then resume.</td></tr>
 <tr><td><code>failed</code>: N of M blocks (gem5 exit S)</td><td>gem5 stopped early.</td><td>Read the run's <code>run.log</code>.</td></tr>
 <tr><td>Job log is only <code>mkdir: Permission denied</code>; jobs fail within a second, many on one node</td><td>On that node a folder on the <code>LOCAL_ROOT</code> path already exists and belongs to someone else (seen on safari-nexus1: <code>/mnt/local/rahbera</code>, another uid). Slurm keeps sending jobs to a node that fails them fast.</td><td>Point <code>LOCAL_ROOT</code> in <code>cluster.conf</code> at a fresh path (we use <code>/mnt/local/rahbera2/giulio</code>), or submit with <code>SBATCH_EXCLUDE=&lt;node&gt;</code>; then resume.</td></tr>
 <tr><td><code>failed</code>: job ended OUT_OF_MEMORY</td><td>Slurm killed the job; no run was written. Unlikely on this cluster: it does not enforce <code>--mem</code> (no <code>OverMemoryKill</code>, no cgroup), so a run over its request keeps going and its measured peak raises the next request.</td><td>Resume: the request is 1.5 × larger.</td></tr>
 <tr><td><code>failed</code>: &lt;tool&gt; failed</td><td>An analysis failed; the simulation is complete.</td><td>Read <code>analysis.log</code>; rerun the tool by hand.</td></tr>
-<tr><td>A job that never starts</td><td>Its time is over the partition's limit, or no node has the memory.</td><td><code>squeue -u $USER -o "%i %R"</code> gives the reason.</td></tr>
+<tr><td>A job that never starts</td><td><code>TIME_LIMIT</code> is over the partition's limit, or no node has the memory.</td><td><code>squeue -u $USER -o "%i %R"</code> gives the reason.</td></tr>
 <tr><td>"copy failed" in a Slurm log</td><td>The run is still on the node's local disk.</td><td>Its path is in the log; node-local data can be evicted, so copy it soon.</td></tr>
 </tbody></table></div>
 <p>The summary runs again by hand from the clone: <code>bash cluster_scripts/summarize.sbatch BASE</code>.</p>

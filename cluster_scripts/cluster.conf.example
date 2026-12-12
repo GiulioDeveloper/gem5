@@ -29,17 +29,11 @@ SPEC_CKPTS=/path/to/fs_ckpts_v26_patched/spec26
 # The gem5 binary, relative to the repository root, built on the cluster.
 GEM5=build/ARM/gem5.opt
 
-# Slurm. Time limits are for runs never measured, in minutes or
-# [D-]HH:MM:SS; measured runs get TIME_MARGIN x their expected time, at
-# least TIME_MIN minutes. Runs never measured get DEFAULT_MEM_GB; measured
-# ones MEM_MARGIN x their peak + MEM_EXTRA_MB.
+# Slurm. Every run gets TIME_LIMIT (minutes or [D-]HH:MM:SS; within the
+# partition's limit, see sinfo). Runs never measured get DEFAULT_MEM_GB;
+# measured ones MEM_MARGIN x their peak + MEM_EXTRA_MB.
 PARTITION=cpu_part
-PARTITION_MAX_MIN=1440        # PARTITION's time limit (sinfo), in minutes
-PARTITION_LONG=high_latency   # for runs whose limit is longer than that
-TIME_AGENTIC=12:00:00
-TIME_SPEC=08:00:00
-TIME_MARGIN=1.5
-TIME_MIN=60
+TIME_LIMIT=12:00:00
 DEFAULT_MEM_GB=32
 MEM_MARGIN=1.5
 MEM_EXTRA_MB=1024

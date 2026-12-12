@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-12-11
+updated: 2026-12-12
 sources:
   - cluster_scripts/README.md
   - cluster_scripts/submit_sweep.sh
@@ -59,8 +59,8 @@ is the cluster counterpart of [[sweeps]].
   > [!conflict] Time limit of the default partition
   > The cluster guide lists a 1-day limit only for `low_latency`, which
   > suggests `cpu_part` inherits none. `sinfo` gives `cpu_part` a 1-day
-  > limit. `sinfo` is authoritative: windows that may run longer than a
-  > day go to `high_latency`.
+  > limit. `sinfo` is authoritative: a `TIME_LIMIT` over a day needs
+  > `PARTITION=high_latency`.
 
 - **One compute node** (`kratos5`, `scontrol show node`): 48 CPUs (2
   sockets, 2 threads per core), 186,000 MB of memory, `TmpDisk=0`.
@@ -162,12 +162,21 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
   checkpoint: largest peak (VmHWM sampled every 10 s) and slowest
   minutes per billion simulated instructions. Request: peak x1.5 +1 GB (x1.15 until the pilot; to revisit after the
   first full sweep),
-  else the task's largest, else 32 GB; time 1.5x expected, at least 1 h,
-  else 12 h agentic / 8 h SPEC; longer than the partition's 1 day goes to
-  `high_latency`. Only `update_mem_peaks.py` writes the file (locked,
-  renamed into place); jobs leave a `cluster.rec` in their run. Slurm
-  kills (out of memory, time limit) become lower bounds (1.5x the
+  else the task's largest, else 32 GB. Only `update_mem_peaks.py` writes
+  the file (locked, renamed into place); jobs leave a `cluster.rec` in
+  their run. Slurm kills for memory become lower bounds (1.5x the
   request) through `sacct`, read by the summary job.
+- **One fixed time limit**, `TIME_LIMIT` = 12 h for every run (user's
+  choice, 2026-12-12, for simplicity; it replaced a per-run estimate from
+  the measured speed). 4 h was first chosen, then raised: the **time
+  projection** puts 14 agentic runs past it (slowest ripgrep-2209@0,
+  about 380 min). A run that reaches the limit is stopped, copied out
+  and marked `failed`; raise `TIME_LIMIT` and resume. The speeds are
+  still recorded in `mem_peaks.tsv`, but the pilot's include start-up
+  and overstate a full window's time.
+- **Longer windows than the local sweeps** (user's choice, 2026-12-12):
+  50M warm-up, 1B detailed agentic, 400M SPEC (local `sweep.sh`: 20M,
+  400M, 200M).
 - **Stats compressed by default** (`COMPRESS_STATS=1`, unlike
   `sweep.sh`; user's choice): a 400M window's `stats.txt` is about
   640 MB, about 75x larger than `stats.tsv.zst` ([[run-output-compression]]),
@@ -232,6 +241,12 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
   run Ubuntu 26.04.1, glibc 2.43, with the system `libpython3.14` the
   build links to, like kratos14/16/18 where runs completed: the binary
   built on `kratos18` runs on every node type in `cpu_part`.
+- **time projection** (2026-12-12): each pilot run's detailed speed from
+  the `hostSeconds` and `simInsts` of its 100 stats blocks (start-up
+  excluded), scaled to 1.05B (agentic) and 450M (SPEC) instructions.
+  Agentic: median 151 min, p90 230, max 380 (ripgrep-2209@0); 14 runs
+  over 230 min. SPEC: median 55, max 189 (709.cactus_r@0.1). Leaves out
+  restore, compression, analyses and node differences.
 - **memory enforcement**: `scontrol show config`: `JobAcctGatherParams`
   empty (no `OverMemoryKill`), `ProctrackType=proctrack/pgid`, no cgroup
   plugin, `SelectTypeParameters=CR_CORE_MEMORY`. Slurm uses `--mem` for

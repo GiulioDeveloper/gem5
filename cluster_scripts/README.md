@@ -41,19 +41,21 @@ The settings are those of `run_scripts/tasktrace/sweep.sh` (`SETTLE`,
 
 | file | what it does |
 |---|---|
-| `submit_sweep.sh [--dry-run] [BASE]` | lists the runs, sizes each job's `--mem` and `--time` from the measurements file, submits one `run_one.sbatch` per run and a `summarize.sbatch` that waits for them; writes `sweep.conf`, `sweep.env` (the settings jobs read) and `jobs.tsv` |
+| `submit_sweep.sh [--dry-run] [BASE]` | lists the runs, sizes each job's `--mem` from the measurements file, `--time` from `TIME_LIMIT`, submits one `run_one.sbatch` per run and a `summarize.sbatch` that waits for them; writes `sweep.conf`, `sweep.env` (the settings jobs read) and `jobs.tsv` |
 | `run_one.sbatch BASE SUITE NAME CPT` | one run in `LOCAL_ROOT/<job id>`: gem5 (peak memory sampled), block check, stats compression, per-run analyses, `done`/`failed`, `cluster.rec`; copied to `BASE/<suite>/<name>@<cpt>` through a checked `.partial` copy. On `USR1` (10 minutes before the limit) stops gem5 and copies out what exists. `--print` shows the gem5 command line |
 | `summarize.sbatch BASE` | `update_mem_peaks.py --finalize`, `progress.log`, `sweep_summary.py` (and `sweep_compare.py` with `BASELINE`) |
 | `update_mem_peaks.py BASE...` | merges the runs' peak memory and speed into `MEM_PEAKS`, the only writer of that file; with `--finalize`, also Slurm's state of jobs that left no run (out of memory, time limit) |
-| `lib.sh` | config, environment reset, run list, memory and time lookup |
+| `lib.sh` | config, environment reset, run list, memory lookup |
 | `cluster.conf.example` | the settings, with comments |
 
 **Memory and time.** A run asks for its checkpoint's measured peak x1.5
 +1 GB, else the largest peak of the task's other checkpoints, else
-`DEFAULT_MEM_GB` (32); and 1.5x its expected time from the slowest measured
-speed, else `TIME_AGENTIC` / `TIME_SPEC`. A run longer than
-`PARTITION_MAX_MIN` goes to `PARTITION_LONG`. A job killed for memory
-records 1.5x its request as a lower bound, so a resume asks for more.
+`DEFAULT_MEM_GB` (32). Every run gets the same time limit, `TIME_LIMIT`
+(12 h): a run that reaches it is stopped, copied out and marked `failed`;
+raise `TIME_LIMIT` and resume. A job killed for memory records 1.5x its
+request as a lower bound, so a resume asks for more. Windows default to
+50M warm-up and 1B (agentic) / 400M (SPEC) detailed instructions, longer
+than the local `sweep.sh`.
 
 **Environment.** Jobs reset `PATH` and drop conda and `~/local` settings
 inherited from the login shell: gem5 must find the system Python it was

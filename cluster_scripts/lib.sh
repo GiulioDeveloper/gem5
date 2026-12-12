@@ -3,7 +3,7 @@
 #   clean_env        drop the login shell's conda and ~/local settings
 #   list_runs        "suite name cpt" for every checkpoint, per CPTS/ONLY
 #   cpt_dir          checkpoint directory of a run
-#   mem_mb, time_min Slurm request of a run, from MEM_PEAKS
+#   mem_mb           memory request of a run, from MEM_PEAKS
 # Run keys are "<suite>/<name>@<cpt>": agentic cpt.<i> -> <i>, SPEC
 # <inv>/cpt.<bench>.<inv>.<sp> -> <inv>.<sp>.
 
@@ -21,8 +21,7 @@ load_conf() {
     . "$CLUSTER_CONF"
     local v
     for v in RUN_USER USER_ROOT LOCAL_ROOT MEM_PEAKS SWEEP_ROOT \
-             AGENTIC_CKPTS SPEC_CKPTS PARTITION TIME_AGENTIC TIME_SPEC \
-             DEFAULT_MEM_GB PY GEM5; do
+             AGENTIC_CKPTS SPEC_CKPTS PARTITION DEFAULT_MEM_GB PY GEM5; do
         if [ -z "${!v:-}" ]; then
             echo "$CLUSTER_CONF: $v is not set" >&2
             return 1
@@ -30,15 +29,11 @@ load_conf() {
     done
     MEM_MARGIN=${MEM_MARGIN:-1.5}
     MEM_EXTRA_MB=${MEM_EXTRA_MB:-1024}
-    TIME_MARGIN=${TIME_MARGIN:-1.5}
-    TIME_MIN=${TIME_MIN:-60}
+    TIME_LIMIT=${TIME_LIMIT:-12:00:00}
     LOCAL_MIN_FREE_GB=${LOCAL_MIN_FREE_GB:-50}
-    PARTITION_MAX_MIN=${PARTITION_MAX_MIN:-1440}
-    PARTITION_LONG=${PARTITION_LONG:-$PARTITION}
     export REPO RUN_USER USER_ROOT LOCAL_ROOT MEM_PEAKS SWEEP_ROOT \
-        AGENTIC_CKPTS SPEC_CKPTS PARTITION TIME_AGENTIC TIME_SPEC \
-        DEFAULT_MEM_GB PY PY_PLOT GEM5 MEM_MARGIN MEM_EXTRA_MB TIME_MARGIN \
-        TIME_MIN LOCAL_MIN_FREE_GB PARTITION_MAX_MIN PARTITION_LONG
+        AGENTIC_CKPTS SPEC_CKPTS PARTITION TIME_LIMIT DEFAULT_MEM_GB PY \
+        PY_PLOT GEM5 MEM_MARGIN MEM_EXTRA_MB LOCAL_MIN_FREE_GB
 }
 
 # The login shell's settings leak into jobs (sbatch copies the submitting
@@ -109,15 +104,12 @@ list_runs() {
     done
 }
 
-# Memory request (MB) and time limit (minutes) of a run, from MEM_PEAKS
-# (cluster_scripts/update_mem_peaks.py). Memory: the run's measured peak,
-# else the largest of its task's other checkpoints, times MEM_MARGIN plus
+# Memory request (MB) of a run, from MEM_PEAKS
+# (cluster_scripts/update_mem_peaks.py): the run's measured peak, else the
+# largest of its task's other checkpoints, times MEM_MARGIN plus
 # MEM_EXTRA_MB, in whole GB; DEFAULT_MEM_GB when the task was never
-# measured. Time: minutes per billion simulated instructions (the largest
-# measured, the same fallback) times the run's instructions, times
-# TIME_MARGIN, at least TIME_MIN; TIME_AGENTIC / TIME_SPEC when never
-# measured.
-#   mem_mb SUITE NAME CPT;  time_min SUITE NAME CPT INSTS
+# measured. Every run gets the same time limit, TIME_LIMIT.
+#   mem_mb SUITE NAME CPT
 peaks_lookup() {   # col SUITE NAME CPT -> exact value, else task max, else ""
     [ -f "$MEM_PEAKS" ] || return 0
     awk -F'\t' -v col="$1" -v key="$2/$3@$4" -v task="$2/$3@" '
@@ -140,14 +132,3 @@ mem_mb() {
                 print gb * 1024}'
 }
 
-time_min() {
-    local rate def
-    rate=$(peaks_lookup 3 "$1" "$2" "$3")
-    if [ -z "$rate" ]; then
-        if [ "$1" = agentic ]; then def=$TIME_AGENTIC; else def=$TIME_SPEC; fi
-        echo "$def"
-        return
-    fi
-    awk -v r="$rate" -v n="$4" -v m="$TIME_MARGIN" -v lo="$TIME_MIN" \
-        'BEGIN {t = int(r * n / 1e9 * m) + 1; if (t < lo) t = lo; print t}'
-}

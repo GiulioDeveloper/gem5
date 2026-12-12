@@ -1687,3 +1687,12 @@ failed at once with "mkdir: Permission denied". User's fix: the clone's
 failed runs are resubmitted into the same pilot folder. Also recorded:
 every node type in `cpu_part` has the OS and libraries the build needs.
 [[slurm-cluster]] updated; `cluster-sweeps-guide` rebuilt ([[publish]]).
+
+## [2026-12-12] change | Cluster sweeps: one 12 h time limit, longer windows
+User's choice: `submit_sweep.sh` gives every run the same `TIME_LIMIT`
+(12 h default) instead of a per-run estimate and the long-partition
+switch, and its windows default to 50M warm-up, 1B agentic and 400M
+SPEC detailed instructions. 4 h was first chosen; a projection from the
+pilot's per-block speeds puts 14 agentic runs past it (max about
+380 min), so the default is 12 h. [[slurm-cluster]] and [[index]]
+updated; `cluster-sweeps-guide` rebuilt ([[publish]]).

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Submit a detailed-window sweep to Slurm: one job per checkpoint
-# (run_one.sbatch), each with its own --mem and --time, then a summary job
-# that waits for all of them (summarize.sbatch). The cluster counterpart of
+# (run_one.sbatch), each with its own --mem and the same --time
+# (TIME_LIMIT), then a summary job that waits for all of them
+# (summarize.sbatch). The cluster counterpart of
 # run_scripts/tasktrace/sweep.sh, with the same settings and output layout,
 # except that a run is one checkpoint: BASE/<suite>/<name>@<cpt>/.
 # Run it on the login node, from anywhere; it only submits.
@@ -13,8 +14,8 @@
 #   --dry-run  print the runs with their memory and time, the sbatch
 #              command and gem5 command line of the first agentic and SPEC
 #              run, and submit nothing
-#   env SETTLE=1 WARM=20000000 IVL=200000
-#       SPEC_DET=200000000 AGENTIC_DET=400000000
+#   env SETTLE=1 WARM=50000000 IVL=200000
+#       SPEC_DET=400000000 AGENTIC_DET=1000000000   (longer than sweep.sh's)
 #       CPTS=all            all | first | "0 2" (checkpoint ids; SPEC ids
 #                           are <inv>.<simpoint>)
 #       ONLY="jq-2598 gin-2121@2 721.gcc_r"   limit to these
@@ -32,8 +33,8 @@ DRY=0
 load_conf || exit 1
 
 BASE=$(realpath -m "${1:-$SWEEP_ROOT/$(date +%Y%m%d-%H%M%S)}")
-SETTLE=${SETTLE:-1} WARM=${WARM:-20000000} IVL=${IVL:-200000}
-SPEC_DET=${SPEC_DET:-200000000} AGENTIC_DET=${AGENTIC_DET:-400000000}
+SETTLE=${SETTLE:-1} WARM=${WARM:-50000000} IVL=${IVL:-200000}
+SPEC_DET=${SPEC_DET:-400000000} AGENTIC_DET=${AGENTIC_DET:-1000000000}
 EXTRA=${EXTRA:-} COMPRESS_STATS=${COMPRESS_STATS:-1} PC_TRACE=${PC_TRACE:-0}
 CPTS=${CPTS:-all} ONLY=${ONLY:-} BASELINE=${BASELINE:-}
 export CPTS ONLY
@@ -104,9 +105,7 @@ for r in "${TODO[@]}"; do
     if [ "$suite" = agentic ]; then det=$AGENTIC_DET; else det=$SPEC_DET; fi
     insts=$((SETTLE + WARM + det))
     mem=$(mem_mb "$suite" "$name" "$cpt")
-    t=$(time_min "$suite" "$name" "$cpt" "$insts")
-    part=$PARTITION   # runs longer than its limit go to the long partition
-    [ "$(to_min "$t")" -gt "$PARTITION_MAX_MIN" ] && part=$PARTITION_LONG
+    t=$TIME_LIMIT part=$PARTITION
     PLAN+=("$suite $name $cpt $mem $t $insts $part")
     [ $DRY = 1 ] && printf '%-40s %8s %10s  %s\n' "$suite/$name@$cpt" $((mem / 1024)) "$t" "$part"
 done
