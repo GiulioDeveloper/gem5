@@ -146,9 +146,9 @@ sweep yet at the time. **First full sweep** `20261212-182142`, launched
 50M warm-up + 1B (agentic) / 400M (SPEC), 12 h limit, memory from the
 pilot (6–36 GB); cancelled minutes later by the user to rename the
 jobs (**cancelled first sweep**, below), its folder deleted. Relaunched
-as **`20261212-183122`** at `0581664ab0` with the same settings and
-`agentic:` job names: 322 running a minute after submission (summary
-job 15831480). Usage and the per-file table are in
+as `20261212-183122`, then cancelled again: its SPEC runs were stuck on
+gem5's resource lock (**SPEC resource lock**, below). Launched clean
+after the fix. Usage and the per-file table are in
 `cluster_scripts/README.md`.
 The scripts are independent of the local sweep scripts (user's choice):
 they reuse only the analysis scripts and `pc-trace-lib.sh`.
@@ -189,6 +189,11 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
   `JOB_PREFIX` = `agentic` by default (user's choice, 2026-12-12; they
   were `<RUN_USER>:...`). The account is shared, so `squeue -u rahbera`
   lists other people's jobs too: filter on the prefix.
+- **Per-job resource folder for SPEC:** `fs_run.py` obtains the kernel
+  and bootloader as gem5 resources, which takes a lock file beside each
+  one and hashes it. Each SPEC job therefore points `GEM5_RESOURCE_DIR`
+  at its own `resources/` folder of links to the shared files, deleted
+  before the copy-out (**SPEC resource lock**).
 - **Stats compressed by default** (`COMPRESS_STATS=1`, unlike
   `sweep.sh`; user's choice): a 400M window's `stats.txt` is about
   640 MB, about 75x larger than `stats.tsv.zst` ([[run-output-compression]]),
@@ -260,6 +265,16 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
   jobs' node-local folders were left: `run_one.sbatch` traps only
   `USR1`, and the next job on each node deletes folders of job ids Slurm
   no longer knows, before its free-space check.
+- **SPEC resource lock** (2026-12-12, sweeps `20261212-183122` and
+  `20261212-184555`): with `GEM5_RESOURCE_DIR` on the shared
+  `fs_ckpts/spec26/restore_resources` (the v26 mirror's
+  `restore_resources` is a link to it), the SPEC jobs queued on
+  `<resource>.lock.lock`, at about 10 jobs a minute against the
+  900 s timeout, and every `scancel` of a sweep left a stale lock that
+  blocked the next one. Some node's clock runs about 11 minutes slow, so
+  lock timestamps mislead. Fix: the per-job resource folder; a local
+  `obtain_resource` test through links resolves both files and leaves no
+  lock.
 - **time projection** (2026-12-12): each pilot run's detailed speed from
   the `hostSeconds` and `simInsts` of its 100 stats blocks (start-up
   excluded), scaled to 1.05B (agentic) and 450M (SPEC) instructions.
@@ -276,7 +291,7 @@ they reuse only the analysis scripts and `pc-trace-lib.sh`.
 
 ## Open
 
-- The first full sweep (322 runs, `20261212-183122`, running): when it
+- The first full sweep (322 runs): when it
   ends, check for runs stopped at the 12 h limit, and compare each checkpoint's 20M peak with its full-window peak and
   revisit the 1.5 margin.
 - A job that cannot create its node-local folder dies with a bare shell

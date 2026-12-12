@@ -1720,3 +1720,12 @@ model, 50M warm-up + 1B / 400M detailed, 12 h limit on `cpu_part`,
 memory from the pilot, jobs named `agentic:<name>@<cpt>`. A minute after
 submission all 322 were running; summary job 15831480 waits on them.
 [[slurm-cluster]] updated.
+
+## [2026-12-12] change | SPEC cluster jobs get their own gem5 resource folder
+Sweep `20261212-183122` was cancelled: its SPEC jobs waited on gem5's
+resource lock in the shared `restore_resources` (a stale lock left by
+the first cancelled sweep, then one job at a time, about 10 a minute
+against a 900 s timeout). A clean relaunch (`20261212-184555`) hit the
+same queue and was cancelled too; both folders deleted. `run_one.sbatch`
+now gives each SPEC job its own `GEM5_RESOURCE_DIR` of links to the
+kernel and bootloader. [[slurm-cluster]] updated.

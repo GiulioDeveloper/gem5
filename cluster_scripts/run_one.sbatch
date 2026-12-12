@@ -49,7 +49,12 @@ if [ "$SUITE" = agentic ]; then
 else
     DET=$SPEC_DET
     VMLINUX=$SPEC_CKPTS/restore_resources/arm64-linux-kernel-6.8.12-1.0.0
-    export GEM5_RESOURCE_DIR=$SPEC_CKPTS/restore_resources
+    # fs_run.py obtains the kernel and bootloader as gem5 resources, which
+    # hashes each under a lock file beside it. In the shared folder, every
+    # SPEC job queued on that lock (about 10 a minute, against a 15-minute
+    # timeout), and a cancelled job left it behind, blocking the rest. Each
+    # job gets its own folder of links instead (made below).
+    export GEM5_RESOURCE_DIR=$W/resources
     CONFIG=(configs/garfield/arm/fs_run.py
         --restore-dir "$CPTDIR" --benchmark "$NAME" --inv "${CPT%%.*}"
         --disk-img "$SPEC_CKPTS/restore_resources/spec_shared_root.img")
@@ -96,6 +101,12 @@ if [ "$free" -lt "$LOCAL_MIN_FREE_GB" ]; then
 fi
 rm -rf "$W"
 mkdir -m 700 "$W" || exit 1
+if [ "$SUITE" != agentic ]; then
+    mkdir "$GEM5_RESOURCE_DIR" || exit 1
+    for f in arm64-linux-kernel-6.8.12-1.0.0 arm64-bootloader-foundation-2.0.0; do
+        ln -s "$SPEC_CKPTS/restore_resources/$f" "$GEM5_RESOURCE_DIR/$f" || exit 1
+    done
+fi
 rm -rf "$FINAL.partial"
 
 {
@@ -182,6 +193,7 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$KEY" "$PEAK" "$RATE" \
 echo "end $(date -Is)" >> "$W/slurm.info"
 
 # --- Copy out ----------------------------------------------------------
+rm -rf "$W/resources"
 listing() { (cd "$1" && find . -type f -printf '%P %s\n' | sort); }
 mkdir -p "$FINAL.partial"
 if cp -a "$W/." "$FINAL.partial/" &&
