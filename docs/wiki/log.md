@@ -1729,3 +1729,12 @@ against a 900 s timeout). A clean relaunch (`20261212-184555`) hit the
 same queue and was cancelled too; both folders deleted. `run_one.sbatch`
 now gives each SPEC job its own `GEM5_RESOURCE_DIR` of links to the
 kernel and bootloader. [[slurm-cluster]] updated.
+
+## [2026-12-13] experiment | First cluster sweep done; compared with fe8-l1i1
+Sweep `20261212-185624` finished: 321 of 322 runs done; jekyll-8167@3
+reached the 12 h limit at 3,368 of 5,000 blocks (IPC 0.008 for hours).
+User's request: compare with the previous baseline on the checkpoints
+the local store has. 53 pairs against the local fe8-l1i1 sweeps: IPC
++26% in both suites, memory-order violations −45%, several changes
+combined. New [[2026-12-13-cluster-baseline-vs-fe8-l1i1]]; [[index]]
+updated.

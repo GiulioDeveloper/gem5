@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-12-12
+updated: 2026-12-13
 sources:
   - cluster_scripts/README.md
   - cluster_scripts/submit_sweep.sh
@@ -148,7 +148,10 @@ pilot (6–36 GB); cancelled minutes later by the user to rename the
 jobs (**cancelled first sweep**, below), its folder deleted. Relaunched
 as `20261212-183122`, then cancelled again: its SPEC runs were stuck on
 gem5's resource lock (**SPEC resource lock**, below). Launched clean
-after the fix. Usage and the per-file table are in
+after the fix as `20261212-185624`: 321 of 322 done the next morning
+(jekyll-8167@3 reached the 12 h limit, at IPC 0.008 for hours);
+compared with the local baseline in
+[[2026-12-13-cluster-baseline-vs-fe8-l1i1]]. Usage and the per-file table are in
 `cluster_scripts/README.md`.
 The scripts are independent of the local sweep scripts (user's choice):
 they reuse only the analysis scripts and `pc-trace-lib.sh`.
