@@ -1738,3 +1738,9 @@ the local store has. 53 pairs against the local fe8-l1i1 sweeps: IPC
 +26% in both suites, memory-order violations −45%, several changes
 combined. New [[2026-12-13-cluster-baseline-vs-fe8-l1i1]]; [[index]]
 updated.
+
+## [2026-12-13] ingest | Old SPEC baseline windows cut by the memory cap
+In `20261127-1529-spec4-fe8-l1i1-trace`, 21 of 26 SPEC runs were killed
+over their 4–6 GB memory cap; nine during the window (24.6M–293M of
+400M), twelve after it. Recorded in
+[[2026-12-13-cluster-baseline-vs-fe8-l1i1]].

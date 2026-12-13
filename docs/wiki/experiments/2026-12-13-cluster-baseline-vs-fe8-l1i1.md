@@ -34,7 +34,11 @@ effect of any one of them.
 
 Nine of A's SPEC windows are shorter than 400M (765.roms_r 24.6M,
 736.ocio_r and 749.fotonik3d_r about 125M, the others 200–290M); B's
-are all 400M. Those nine compare different stretches of execution.
+are all 400M. Those nine compare different stretches of execution. In
+A, 21 of the 26 SPEC runs were killed for going over the local sweep's
+memory cap (4–6 GB, `failed` "out of memory", `progress.log`): twelve
+after their window was complete, these nine during it (765.roms_r after
+7 minutes). Nothing was killed in B.
 
 ## Method
 
