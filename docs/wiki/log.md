@@ -1451,7 +1451,7 @@ New slide deck for the paper's motivation, from the research meeting
 notes: Ignite's record-once assumption, record-the-last-slice coverage,
 and the iTLB and RAS in the per-process metadata package. Cover and three
 placeholder slides; evidence to be added one point at a time. New page
-[[2026-12-07-paper-motivation]]; [[index]] updated.
+`2026-12-07-paper-motivation` (deleted 2026-12-14); [[index]] updated.
 
 ## [2026-12-07] experiment | BTB miss sweep launched
 User's request: the BTB miss trace over the whole suite.
@@ -1755,6 +1755,20 @@ and `pl1i-ptlb`) and `pl1i` and `pl1d` were running. New
 [[2026-12-13-cluster-limit-studies]]; [[slurm-cluster]] and [[index]]
 updated.
 
+## [2026-12-14] fix | Comparison page: checkpoints grouped by task, task aggregates
+User's request: in *Per checkpoint* of `compare.html`, group checkpoints
+by task, and add an *Aggregate metrics* toggle that shows one unit per
+task: the equal-weight mean of its checkpoints (geometric for IPC,
+arithmetic otherwise), SPEC simpoints equally weighted too, with a note.
+Checked first that each checkpoint's metrics are pooled over its kept
+blocks (stats summed, then the formula), so dropping blocks keeps the
+values consistent. Suite aggregates unchanged (still over checkpoints).
+`sweep_compare.py` now exports the speedup metric list. [[sweeps]]
+updated.
+Also at the user's request: the page's long footer is gone; its notes not
+already in a section hint moved next to their section (slices, top-down,
+cache hierarchy, violins, per checkpoint).
+
 ## [2026-12-14] change | Cluster scratch copy for uncommitted work
 User's choice: the local clone is the source of truth. On the cluster,
 the git clone takes committed work only (`git pull`) and runs the sweeps
@@ -1763,6 +1777,54 @@ tree by rsync, with no commit, for small experiments and analysis
 scripts. [[slurm-cluster]] gets **Keeping the cluster clone in step**
 (the rsync command, one-time setup, no copying while a scratch sweep is
 queued, scratch results rerun from the clone before they are kept).
+
+## [2026-12-14] experiment | Context-switch study page and first headroom reading
+User's request: a separate page for the context-switch study. Its first
+section, Headroom, leaves out a chosen number of blocks before and after
+each switch block (the switch block by default, with a toggle), or the
+blocks over a kernel-mode share. Each checkpoint is normalised to its full
+window and aggregated with the geometric mean for IPC and the arithmetic
+mean otherwise. There is a checkpoint filter, and the measured slices can
+be a slice category or a tool program. New `switch_study.py` and
+`switch_view.html`. Checked against the summary's edge settings (exact).
+First reading on three local sweeps: switch blocks +6.9% IPC, perfect
+L1I+TLB +3.7%. New [[switch-study]] and [[2026-12-14-switch-headroom]];
+[[index]], [[questions]], [[run-and-analysis-scripts]] updated.
+Later the same day, at the user's request: metrics that a perfect cache
+zeroes (L1I, L1D, L2 MPKI) no longer blank their row as N/A. Each sweep
+column gets "vs A", the configuration's own full-window effect. A chart
+of the chosen metric against the blocks removed per side was added under
+the grid. [[switch-study]] updated. The 12-sweep page of the 2026-11-18
+series is in that series' baseline sweep, under `switch/`.
+
+
+## [2026-12-14] presentation | Paper-Motivation deck page deleted
+At the user's request, the presentation page for the paper-motivation deck
+is deleted: the deck will be made again from scratch, and its artifact is
+no longer in the account. The link from [[2026-12-03-switch-state-retention]]
+is removed, and so is its [[index]] entry.
+
+## [2026-12-14] experiment | Frames on the context-switch page
+User's request: a Frames section with k blocks either side of a switch
+block, every metric relative to block 0. Ratios are per frame, then
+averaged; there is a unique-frames toggle and a filter by switch kind.
+The page's numbers are now packed (base64 16-bit log codes), so the
+12-sweep local page is 69 MB instead of 118 MB. First reading at the
+baseline, unique frames, k = 3: the switch block runs at about half the
+IPC of its neighbours, and IPC recovers within two blocks. Also planned
+(not started): a tracer update to count the whole direct switch path.
+[[switch-study]], [[2026-12-14-switch-headroom]], [[questions]] and
+[[index]] updated.
+
+
+## [2026-12-14] publish | Wiki-built artifacts deleted; outputs stay local
+At the user's request, the seven artifacts built from the wiki are deleted:
+tracer-guide, tracer-design, long-runs-guide, top-down-guide,
+metric-definitions, btb-miss-trace-guide and cluster-sweeps-guide. Their
+HTML stays in `_publish/`; from now on an output is published only when it
+needs to be shared. The old artifact links in earlier log entries no longer
+work. Slide decks and the experiment dashboards are not affected.
+[[publish]] (`url` now `local only`) and [[SCHEMA#Publish (human-facing material)]] updated.
 
 ## [2026-12-14] experiment | Cluster limit-study sweeps all done
 `pl1i` and `pl1d` ended at 14:36 and 14:15, their summaries at 15:55
@@ -1807,6 +1869,14 @@ geomean, 130 checkpoints: base 1.404 (1.331 with them), ×1.08 (inf.
 BTB+TLB), ×1.11 (perfect L1I), ×1.15 (perfect L1I+TLB), ×1.53 (perfect
 L2), ×1.50 (perfect L1D). SPEC unchanged.
 [[2026-12-13-cluster-limit-studies]] updated.
+
+## [2026-12-14] experiment | Context-switch page on the cluster limit studies
+User's request: the context-switch page on the cluster data. Slurm job
+16102036 ran `switch_study.py --inline --sets noinfra` from the scratch
+copy on the baseline and the five limit-study sweeps (13 min). 130 of 132
+agentic checkpoints were measured: fmt-3750@4 and rubocop-13560@4 are out
+everywhere, and caddy-4774@2/@4 in some sweeps (no switch before the
+window). [[2026-12-13-cluster-limit-studies]] updated.
 
 ## [2026-12-14] experiment | BTB trace sweep on the cluster baseline
 User's request: a baseline run on the cluster with the PC trace

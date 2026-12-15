@@ -64,6 +64,11 @@ here when answered, with a link.
 
 ## Workload and measurement
 
+- How much of the switch-block IPC headroom (+6.9%, +3.7% left with a
+  perfect L1I+TLB) is switch cost and how much work mix? Split it by
+  switch kind and by who is switched in.
+  ([[2026-12-14-switch-headroom]])
+
 - **Investigate the long-run guest hang** ([[guest-trng-hvc-stall]]):
   the TRNG-HVC explanation is a hypothesis from one checkpoint. Confirm it
   (the SMCCC function ID, why the stub loops, other checkpoints and their
@@ -105,6 +110,17 @@ here when answered, with a link.
   instructions and ~8.5% of switches ([[2026-10-22-opencode-thread-breakdown]]).
 
 ## Tooling
+
+- Planned (user, 2026-12-14; not started): make the task tracer count the
+  whole direct switch path, not only `__schedule` → `__switch_to`. That
+  means the incoming task's `finish_task_switch` and the return out of
+  `__schedule` and its caller (about a quarter of the path's
+  instructions, per the PC traces). Then report it per switch, so the
+  direct cost is known in every sweep, not only those with a PC trace.
+  ([[task-tracer#Known limits]], [[2026-12-01-kernel-mode-breakdown]])
+
+- Shrink the context-switch page for the 322-checkpoint cluster sweeps
+  (about 35 MB a sweep now). ([[switch-study]])
 
 - `window_view.py`'s "BTB misses" row reads `btb.misses`, always 0 in
   decoupled mode: switch it to `mispredictDueToBTBMiss` or drop it?

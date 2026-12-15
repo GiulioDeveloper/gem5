@@ -3,8 +3,8 @@
 
 Usage:
     python3 analysis_scripts/tasktrace/sweep_compare.py A B [C ...] [-o OUT]
-        [--pdf] [--with-infra] [--labels TEXT TEXT ...] [--label-a TEXT]
-        [--label-b TEXT]
+        [--pdf] [--with-infra] [--drop-unequal] [--labels TEXT TEXT ...]
+        [--label-a TEXT] [--label-b TEXT]
 
 A, B, ... (two to 26) are sweep directories as
 run_scripts/tasktrace/sweep.sh lays them out (or anything sweep_summary.py
@@ -14,7 +14,10 @@ does. Runs are paired by suite and checkpoint name; checkpoints missing
 from any sweep are listed and left out. The sweeps should differ only in
 the configuration under test: settings that differ in sweep.conf other
 than the extra flags are reported, and so are checkpoints whose windows
-differ by more than 0.1% in length.
+differ by more than 0.1% in length. --drop-unequal leaves those
+checkpoints out of every view and aggregate (a run stopped short, at a
+time limit for example, then does not compare a different stretch of
+execution).
 
 Agentic windows leave out the replay infra by default: their values are
 those over every slice but the replay infra's and the idle task's
@@ -325,7 +328,7 @@ def default_view(r, with_infra):
             **{k: x for k, x in v.items()}}
 
 
-def compare(dirs, labels, out, pdf, with_infra=False):
+def compare(dirs, labels, out, pdf, with_infra=False, drop_unequal=False):
     """Compare two or more sweeps against the first (see the docstring)."""
     confs = [read_conf(d) for d in dirs]
     labels = [lab or c.get("extra") or "baseline"
@@ -365,7 +368,7 @@ def compare(dirs, labels, out, pdf, with_infra=False):
             notes.append(f"only partly shared, left out ({lab}): "
                          + ", ".join(n for _, n in sorted(set(b) - common)))
 
-    rows = []
+    rows, dropped = [], []
     for key in sorted(common):
         rs = [b[key] for b in by]
         row = {"suite": key[0], "name": key[1],
@@ -377,6 +380,9 @@ def compare(dirs, labels, out, pdf, with_infra=False):
             notes.append(f"{key[1]}: windows of "
                          + ", ".join(str(r["insts"]) for r in rs)
                          + " instructions")
+            if drop_unequal:
+                dropped.append(key[1])
+                continue
         for m in defs:
             row[m["key"]] = [r.get(m["key"]) for r in rs]
         if all(ss.NO_INFRA in r.get("cat", {}) for r in rs):
@@ -395,6 +401,9 @@ def compare(dirs, labels, out, pdf, with_infra=False):
                                     for x in keys_kept} for c in CATS}
                 row["edge"][k] = e
         rows.append(row)
+    if dropped:
+        notes.append("unequal windows, left out (--drop-unequal): "
+                     + ", ".join(dropped))
     if not rows:
         raise SystemExit("no checkpoint is in every sweep")
     sliced = [r for r in rows if "cat" in r]
@@ -471,7 +480,8 @@ def compare(dirs, labels, out, pdf, with_infra=False):
              "edges": list(ss.EDGES) if gm_edge else [],
              "with_infra": with_infra,
              "geomean_edge": gm_edge, "topdown": ss.topdown_tree(defs),
-             "cache": ss.cache_view(defs), "procs": procs}
+             "cache": ss.cache_view(defs), "procs": procs,
+             "speedup": sorted(SPEEDUP)}
     write_page(model, out)
     if pdf:
         write_pdfs(flat_rows, defs, labels, out)
@@ -660,6 +670,9 @@ def main():
     ap.add_argument("--with-infra", action="store_true",
                     help="agentic defaults: the whole window, replay infra "
                     "included (default: without it)")
+    ap.add_argument("--drop-unequal", action="store_true",
+                    help="leave out checkpoints whose windows differ by "
+                    "more than 0.1%% between sweeps")
     args = ap.parse_args()
     dirs = [args.a] + args.b
     if len(dirs) > MAX_SWEEPS:
@@ -674,7 +687,7 @@ def main():
         labels[1] = args.label_b
     out = args.out or (args.b[0] / f"compare-{args.a.resolve().name}"
                        if len(dirs) == 2 else args.a / "compare-multi")
-    compare(dirs, labels, out, args.pdf, args.with_infra)
+    compare(dirs, labels, out, args.pdf, args.with_infra, args.drop_unequal)
 
 
 if __name__ == "__main__":

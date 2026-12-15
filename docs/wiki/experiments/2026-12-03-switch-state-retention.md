@@ -455,9 +455,6 @@ Provisional, as above.
 
 None yet.
 
-The paper's motivation deck, [[2026-12-07-paper-motivation]], builds on
-the slice-age results above.
-
 ## Decisions
 
 - 2026-12-03: three phases with a gate after each; offline model first, on

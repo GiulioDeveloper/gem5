@@ -168,17 +168,21 @@ worth an experiment. Log each lint pass.
 ### Publish (human-facing material)
 
 The wiki is written for the LLM to maintain; people get generated outputs.
-Outputs are **HTML artifacts**, built from a named set of wiki pages and
+Outputs are **HTML pages**, built from a named set of wiki pages and
 never edited by hand: fixes go into the wiki, then the output is rebuilt.
+They stay local, in `_publish/`, and become artifacts only when someone
+needs a shared link.
 
 1. Pick or add an entry in `publish.md`: name, audience, source pages.
 2. Read the source pages and write one linear, self-contained document for
    that audience (a user guide, a findings report, ...). The page states
    which wiki pages and which commit it was built from, and the build date.
 3. Write the HTML to `docs/wiki/_publish/<name>.html` (tracked: it is the
-   build record) and publish it with the Artifact tool. Rebuilding from the
-   same file path, or passing the recorded URL, keeps the link stable.
-4. Update the entry in `publish.md` (URL, built date, commit) and log it.
+   build record). Publish it with the Artifact tool only when it must be
+   shared; republishing from the same file path, or passing the recorded
+   URL, keeps the link stable.
+4. Update the entry in `publish.md` (URL or `local only`, built date,
+   commit) and log it.
 
 Lint flags an output as stale when one of its source pages has an `updated`
 date after the output's build date.

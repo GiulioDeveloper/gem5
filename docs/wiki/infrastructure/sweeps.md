@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-12-11
+updated: 2026-12-14
 sources:
   - "[[legacy-log/agentic/task-tracing-guide]]"
   - "[[legacy-log/research-log/agentic/2026-10-08-task-tracer]]"
@@ -371,6 +371,27 @@ Summaries written before 2026-11-13 lack these metrics: rerun
   by name, A's value or the change of the first shown sweep after A, plus a sortable table. The breakdown gets a card per
   checkpoint with a stacked bar per sweep, at the level chosen above, on
   an axis shared by every card.
+  Checkpoints are grouped by task (2026-12-14): a run's task is its name
+  before `@` (cluster runs are `<task>@<cpt>`; a SPEC task is a benchmark,
+  its checkpoints simpoints; a name without `@` is a task of one
+  checkpoint). Without *Aggregate metrics*, every checkpoint is shown, a
+  task's checkpoints side by side under a bracket with the task's name
+  (cards: in a dashed box headed by the task), tasks sorted as above by
+  their aggregate value. With *Aggregate metrics*, one unit per task: the
+  mean of its checkpoints' values with **equal weights**, geometric for
+  IPC and arithmetic for every other metric (the stacked shares and parts
+  included), over only the checkpoints with a value in every shown sweep,
+  so every sweep averages the same checkpoints; ratios and differences are
+  then between task values. SPEC simpoints also weigh equally, not by
+  their SimPoint weights (the user's choice; the page says so). The table
+  gains a Checkpoints column ("n of N") and shows the mean coverage. Each
+  checkpoint's value is still pooled over its kept stats blocks or slices
+  (stats summed, then the formula), whatever blocks are excluded. The suite
+  aggregates (strip, aggregate table, top-down and cache bars) still
+  average over checkpoints, not tasks.
+- The page has no footer (removed 2026-12-14): each note sits in the hint
+  of the section it explains, and metric definitions show on hovering a
+  row of *Every metric*.
 - *Distributions over checkpoints*: violins of every Level 1 metric, SPEC
   beside agentic, a violin per sweep, as values, ratios or differences.
 

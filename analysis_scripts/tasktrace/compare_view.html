@@ -135,6 +135,10 @@ tr.hi td { background: color-mix(in srgb, var(--focus) 12%, transparent); }
 .tdcard .t { font-family: var(--font-label); font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tdcard svg { width: auto; }
 .pcrow { cursor: pointer; }
+.taskgrp { border: 1px dashed var(--rule); border-radius: 8px; padding: 4px 6px 6px; }
+.taskgrp > .tg { font-family: var(--font-label); font-weight: 600; font-size: 12px; color: var(--ink-2); padding: 0 2px; }
+.taskgrp > .tdcards { margin-top: 4px; }
+.tdcard .n { color: var(--ink-3); font-size: 10.5px; font-family: var(--font-data); }
 .pclegend { margin: 8px 0 10px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 6px; font-size: 14px; color: var(--ink); }
 .pclegend .sw { width: 14px; height: 14px; vertical-align: -2px; }
 .pcrow.hi > rect.bg { fill: color-mix(in srgb, var(--focus) 12%, transparent); }
@@ -143,7 +147,6 @@ tr.hi td { background: color-mix(in srgb, var(--focus) 12%, transparent); }
   position: fixed; pointer-events: none; background: var(--ink); color: var(--panel);
   font: 12px var(--font-data); padding: 6px 8px; border-radius: 6px; display: none; z-index: 5; max-width: 360px;
 }
-footer { color: var(--ink-3); font-size: 12px; }
 </style>
 <div class="wrap">
   <header>
@@ -228,7 +231,7 @@ footer { color: var(--ink-3); font-size: 12px; }
     </details>
     <details class="sub-sec" id="tbl-sec">
     <summary>Every metric</summary>
-    <div class="hint">Click a group's row to fold it. Per suite: the baseline's value (A), and each other sweep's change against it. Geometric means are used for the speedup only. IPC: the geometric mean of A's window values, and the geometric mean of each checkpoint's ratio to A shown as a change (the speedup: 1.075× is +7.5%); a checkpoint where either value is zero has no ratio and is left out (“excl. n”). Every other metric: the arithmetic mean over checkpoints of A's values, and each sweep's change of its arithmetic mean against A's over the checkpoints both have, zeros included: relative for rates and counts, in percentage points for shares (% units), and as a difference for the rows whose parts add up (top-down, cache hierarchy, branches; cycles for AMAT, per 1000 instructions for counts). A mean over fewer than half the checkpoints is not shown.</div>
+    <div class="hint">Click a group's row to fold it; hover a row for the metric's definition. Per suite: the baseline's value (A), and each other sweep's change against it. Geometric means are used for the speedup only. IPC: the geometric mean of A's window values, and the geometric mean of each checkpoint's ratio to A shown as a change (the speedup: 1.075× is +7.5%); a checkpoint where either value is zero has no ratio and is left out (“excl. n”). Every other metric: the arithmetic mean over checkpoints of A's values, and each sweep's change of its arithmetic mean against A's over the checkpoints both have, zeros included: relative for rates and counts, in percentage points for shares (% units), and as a difference for the rows whose parts add up (top-down, cache hierarchy, branches; cycles for AMAT, per 1000 instructions for counts). A mean over fewer than half the checkpoints is not shown.</div>
     <div class="tableWrap"><table class="agg" id="agg"></table></div>
     </details>
   </details>
@@ -256,6 +259,7 @@ footer { color: var(--ink-3); font-size: 12px; }
           <option value="base">by A's value</option>
           <option value="change" id="pc-sort-change">by change, B against A</option>
         </select></label>
+        <label class="hint"><input type="checkbox" id="pc-agg"> Aggregate metrics</label>
       </div>
       <div class="hint" id="pc-hint"></div>
       <div id="pc-charts"></div>
@@ -295,12 +299,11 @@ footer { color: var(--ink-3); font-size: 12px; }
           <button id="s-log" aria-pressed="false">Log</button>
         </div>
       </div>
-      <div class="hint">One point per checkpoint; each panel shows SPEC (unless hidden) on the left and agentic on the right, one violin per shown sweep (lettered as in the legend). Hover a point to see the checkpoint and highlight it everywhere; click to keep the highlight. Violins are kernel density estimates cut at the data range; the line is the median, the box the 25th–75th percentile. Top-down parts below Level 1 are in the table and the per-checkpoint view only.</div>
+      <div class="hint">One point per checkpoint; each panel shows SPEC (unless hidden) on the left and agentic on the right, one violin per shown sweep (lettered as in the legend). Hover a point to see the checkpoint and highlight it everywhere; click to keep the highlight. Violins are kernel density estimates cut at the data range; the line is the median, the box the 25th–75th percentile. Log scale leaves out zero and negative values. Top-down parts below Level 1 are in the table and the per-checkpoint view only.</div>
       <div id="panels"></div>
     </div>
   </details>
 
-  <footer>Generated by <code>python3 analysis_scripts/tasktrace/sweep_compare.py A B [C ...]</code> from each sweep's <code>summary/sweep.view.json</code> (<code>sweep_summary.py</code>). Runs are paired by checkpoint; ratios and differences are against the first sweep (A), checkpoint by checkpoint. The window value of a metric is computed from the stats summed over the window's blocks (as in <code>window.html</code>), so window IPC is not the mean of block IPCs. Log scale leaves out zero and negative values. Slice categories (agentic only): each window is cut at every context switch, and a slice goes to the category of the task switched in. A category's values are over its slices alone: cycles are the slices' simulated time over the clock period (so idle WFI time counts in "Other"), and event counts are shared out from the stats blocks by instruction overlap, so a short slice partly inherits its neighbours' events. A window with under 1M instructions of a category has no value for it. SPEC has no harness and always shows the whole window. Replay infra: by default the agentic values are over every slice but the replay driver's and the Docker daemons' (the "Replay infra" category) and the idle task's, whose WFI time would otherwise count as cycles; values are computed as for a category, so with no edge blocks dropped the events of a block shared with infra or idle are shared out by instruction overlap. "Included" restores the whole window (core cycles, idle excluded by the core). Coverage: per checkpoint in A, the instructions the shown values are over, as stats blocks (exact when only whole blocks are kept, else instructions over the mean block length), as a share of the work without infra and idle, and as a share of the whole window. Edge blocks: with k = 1, 3 or 5, the k stats blocks on each side of every context switch, the block holding it included (the first and last k of every thread run), are left out and every metric is recomputed over the rest, the switch metrics and time shares excepted. "Isolated switches only" drops them only around a switch that is alone in its block with no other block holding a switch within k blocks either side; kept blocks may then hold switches, and are shared out across their slices as with no edge blocks dropped. Top-down: the bars split the rename slots (renameWidth per cycle) into retiring, bad speculation, front-end bound and back-end bound, from the bottom (Level 1), or show the parts of one chosen Level 1 category (Level 2) or Level 2 category (Level 3), still as shares of all slots, on an axis fitted to that category. The shares are recomputed from gem5's counters over the shown blocks or slices; the aggregate bars are the plain means of the checkpoints' shares. Cache hierarchy: per demand access of the L1I (a fetch request for one line, not an instruction) and of the L1D (loads and stores); page-table walks are on neither side. Served from: the L1's hit rate; L1 in flight, the L1 misses that join a miss or prefetch already outstanding for their line (MSHR hits) and make no L2 request; and the new misses (MSHR misses), shared out by what the L2 counted for that side's requests: hits (L2), requests joining a miss or prefetch the L2 had outstanding (L2 in flight; the line was coming from memory), new L2 misses (memory) and, on the data side, ownership requests that move no data (a write covering a whole line, sent as an invalidation, or a write to a line held read-only, an upgrade). AMAT: the L1 hit latency, paid by every access, plus the L1's measured miss latency past it: the L1 in-flight waits, and the new misses' time (the MSHR's latency plus the L1 response latency). That time is split into memory (the L2's own new-miss time for that side, past its lookup), L2 in flight (the L2's in-flight waits), ownership (those requests at the mean time of a whole-line write miss) and L2 (the remainder: the way to the L2 and back and its lookup). Not included: time an access waits before a blocked cache accepts it (the "blocked" rows give the share of cycles each cache accepted no request); wrong-path accesses are counted. The bars are the plain means of the checkpoints' values. Branches: committed and mispredicted branches by type (conditional; direct unconditional and calls; indirect jumps and calls; returns) are counted at commit, so on the correct path only; "not a branch" is instructions mispredicted as taken branches (likely stale BTB entries). A mispredict is a BTB miss when the branch was taken and the BTB missed, else the predicted target or direction was wrong. Target sources and the indirect predictor's hit rate are counted at prediction, wrong path included. The "Mispredicts" row of bad speculation is gem5's condIncorrect, which counts every committed mispredict, not only conditional ones. Switch frequency is switches per millisecond of simulated time; scheduler instructions are those from <code>__schedule</code> to <code>__switch_to</code>, counted for the slice category switched out of. Per process (agentic only): a process is a slice category and a process name, an invocation one tgid in one checkpoint with its slices pooled (as for the categories: cycles from simulated time, events shared out from the stats blocks by instruction overlap); a process's value is the mean over its invocations with at least 1M instructions (the geometric mean for IPC), each sweep over its own invocations, and a sweep's change against A is that of its mean.</footer>
 </div>
 <div id="tip"></div>
 <script id="data" type="application/json">__COMPARE_DATA__</script>
@@ -331,7 +334,7 @@ const HAS_ISO = EDGES.length > 0 && D.runs.some((r) => r.edge && r.edge[EDGES[0]
 let infra = !!D.with_infra || !HAS_NI, iso = false;
 const TD = D.topdown || null;
 const mdef = (k) => D.metrics.find((m) => m.key === k);
-let cat = "all", edge = 0, shareQ = "time", pcMetric = TD ? "td" : "ipc", pcMode = "ratio", pcSort = "name";
+let cat = "all", edge = 0, shareQ = "time", pcMetric = TD ? "td" : "ipc", pcMode = "ratio", pcSort = "name", pcAgg = false;
 let vMode = "value", logScale = false, pinned = null, hover = null, sortKey = "name", sortDir = 1;
 let tdLvl = 1, tdPick = null, open = {}, foldGrp = {};
 // Per process (D.procs, agentic only): one metric, a row per process, a
@@ -361,6 +364,7 @@ try {
   chZoom = !!s.chZoom;
   if (MODES.some((x) => x[0] === s.pcMode)) pcMode = s.pcMode;
   if (["name", "base", "change"].includes(s.pcSort)) pcSort = s.pcSort;
+  pcAgg = !!s.pcAgg;
   if (MODES.some((x) => x[0] === s.vMode)) vMode = s.vMode;
   logScale = !!s.log;
   if ([1, 2, 3].includes(s.tdLvl)) tdLvl = s.tdLvl;
@@ -381,7 +385,7 @@ try {
 } catch (e) {}
 const save = () => {
   saved[D.name] = { shown: [...shown].map((i) => SW[i].label), spec: showSpec };
-  try { localStorage.setItem(STORE, JSON.stringify({ cat, edge, infra, iso, shareQ, pcMetric, pcMode, pcSort, vMode, log: logScale, tdLvl, tdPick, chView, chZoom, open, foldGrp, ppMetric, ppMode, ppMin, ppSortKey, ppSortDir, views: saved })); } catch (e) {}
+  try { localStorage.setItem(STORE, JSON.stringify({ cat, edge, infra, iso, shareQ, pcMetric, pcMode, pcSort, pcAgg, vMode, log: logScale, tdLvl, tdPick, chView, chZoom, open, foldGrp, ppMetric, ppMode, ppMin, ppSortKey, ppSortDir, views: saved })); } catch (e) {}
 };
 // Colour of sweep i: 16 slots, cycling; the letters tell repeats apart.
 const SC = (i) => `var(--s${i % 16})`;
@@ -396,7 +400,7 @@ const suites = () => SUITES.filter((s) => (s !== "spec" || showSpec) && D.runs.s
 const ek = () => edge ? edge + (iso ? "i" : "") : 0;
 const ck = () => cat !== "all" ? cat : infra ? null : "noinfra";
 const E = (r) => edge ? (r.edge && r.edge[ek()]) || {} : r;
-const R = (r) => !ck() || r.suite !== "agentic" ? E(r) : (E(r).cat && E(r).cat[ck()]) || {};
+const R = (r) => r.view || (!ck() || r.suite !== "agentic" ? E(r) : (E(r).cat && E(r).cat[ck()]) || {});
 const catDef = () => CATS.find((c) => c.key === cat);
 // What the agentic values are over, as a heading suffix.
 const agWhat = () => cat !== "all" ? `${catDef().label} slices` : infra ? "" : "without replay infra";
@@ -632,7 +636,7 @@ function drawTdControls() {
   if (ch) $("td-pick").innerHTML = TD_PICKS[tdLvl].map((p, i) =>
     `<button data-i="${i}" title="${esc(mdef(p.n.key).desc)}" aria-pressed="${i === tdPick[tdLvl]}">${esc(mdef(p.n.key).label)}</button>`).join("");
   $("td-legend").innerHTML = tdShown().map((n) => `<span class="tdleaf" title="${esc(mdef(n.key).desc)}"><span class="sw" style="background:${tdCol[n.key]}"></span>${esc(mdef(n.key).label)}</span>`).join("");
-  $("td-hint").textContent = `${ch ? `The parts of ${mdef(ch.n.key).label}, as shares of all rename slots` : "Share of rename slots"}: per suite, one bar per sweep, the plain mean over checkpoints${sliceNote()}. Segments tall enough carry their share in %.`;
+  $("td-hint").textContent = `${ch ? `The parts of ${mdef(ch.n.key).label}, as shares of all rename slots` : "Share of rename slots"}: per suite, one bar per sweep, the plain mean over checkpoints${sliceNote()}. The shares are recomputed from gem5's counters over the shown blocks or slices; a rename slot is one of renameWidth per cycle. Segments tall enough carry their share in %.`;
 }
 let tdAggMeans = {};
 function drawTdAgg() {
@@ -660,13 +664,36 @@ function drawTdAgg() {
     return `<div class="panel"><div class="t">${SUITE_LABEL[su]}${agSuffix(su)}</div><div class="u">mean of ${means[0].n} checkpoints${pk ? ` · ${esc(mdef(pk).label)}${total}` : ""}</div>${s}</svg></div>`;
   }).join("");
 }
+// Per checkpoint (or task) cards of the stacked views, per suite: the
+// units for keys, and the cards laid out, a task's checkpoints in one
+// dashed group headed by the task (not aggregated, with "@" checkpoints).
+function cardGroups(keys) {
+  return suites().map((su) => ({ su, units: pcUnits(su, keys) })).filter((g) => g.units.length);
+}
+function cardTitle(r) {
+  const grouped = !pcAgg && MULTI, t = grouped ? cptOf(r.name) || r.name : r.name;
+  return `<div class="t" title="${esc(r.name)}">${esc(t)}</div>` + (r.isTask ? `<div class="n">mean of ${r.n} of ${r.total}</div>` : "");
+}
+function cardsHtml(groups, card) {
+  return groups.map((g) => {
+    let body;
+    if (!pcAgg && MULTI) {
+      const tasks = [];
+      for (const x of g.units) { if (!tasks.length || tasks[tasks.length - 1].task !== x.task) tasks.push({ task: x.task, us: [] }); tasks[tasks.length - 1].us.push(x.u); }
+      body = tasks.map((t) => `<div class="taskgrp"><div class="tg">${esc(t.task)}</div><div class="tdcards">${t.us.map(card).join("")}</div></div>`).join("");
+    } else body = g.units.map((x) => card(x.u)).join("");
+    const nt = new Set(g.units.map((x) => x.task)).size;
+    const count = pcAgg ? `${nt} task${nt === 1 ? "" : "s"}` : `${g.units.length}${MULTI ? ` checkpoints, ${nt} tasks` : ""}`;
+    return `<h3>${SUITE_LABEL[g.su]}${agSuffix(g.su)} · ${count}</h3><div class="tdcards">${body}</div>`;
+  }).join("");
+}
 // Per checkpoint: one card per checkpoint, a stacked bar per sweep, on an
 // axis shared by every card.
 function drawTdCards() {
   const ch = tdChosen(), keys = tdShown().map((n) => n.key), pk = ch && ch.n.key;
-  const groups = suites().map((su) => ({ su, runs: D.runs.filter((r) => r.suite === su && matches(r.name)).sort((a, b) => a.name.localeCompare(b.name)) })).filter((g) => g.runs.length);
+  const groups = cardGroups(pk ? keys.concat([pk]) : keys);
   const vis = VIS();
-  const ax = tdAxis(pk ? groups.flatMap((g) => g.runs.flatMap((r) => vis.map((i) => tdVal(r, pk, i)))) : []);
+  const ax = tdAxis(pk ? groups.flatMap((g) => g.units.flatMap((x) => vis.map((i) => tdVal(x.u, pk, i)))) : []);
   const n = vis.length, bw = n > 4 ? 16 : 22, L = 34, Rm = 4, T = 6, B = 16, H = 150 + T + B;
   // at least wide enough for a checkpoint name, the bars centred
   const W = Math.max(130, L + Rm + n * (bw + 6)), off = (W - L - Rm - n * (bw + 6)) / 2;
@@ -680,17 +707,17 @@ function drawTdCards() {
       if (vals.some((v) => v == null)) { s += `<rect x="${x}" y="${T}" width="${bw}" height="${H - T - B}" fill="none" stroke="var(--rule)" stroke-dasharray="3 3"/>`; return; }
       s += stackBar(x, bw, vals, keys, y, (k) => `data-td-name="${esc(r.name)}" data-td-i="${i}" data-td-k="${k}"`, false);
     });
-    return `<div class="tdcard" data-name="${esc(r.name)}" style="width:${W + 18}px"><div class="t" title="${esc(r.name)}">${esc(r.name)}</div>${s}</svg></div>`;
+    return `<div class="tdcard" data-name="${esc(r.name)}" style="width:${W + 18}px">${cardTitle(r)}${s}</svg></div>`;
   };
-  $("pc-charts").innerHTML = groups.map((g) => `<h3>${SUITE_LABEL[g.su]}${agSuffix(g.su)} · ${g.runs.length}</h3><div class="tdcards">${g.runs.map(card).join("")}</div>`).join("");
+  $("pc-charts").innerHTML = cardsHtml(groups, card);
 }
 function tdTip(rect) {
   const i = +rect.dataset.tdI, k = rect.dataset.tdK, su = rect.dataset.tdSu, name = rect.dataset.tdName, ch = tdChosen();
-  const r = su ? null : D.runs.find((x) => x.name === name);
+  const r = su ? null : pcFind(name);
   const get = (key) => su ? tdAggMeans[su][i][key] : tdVal(r, key, i);
   const pct = (v) => v == null ? "N/A" : (v * 100).toFixed(1) + "%";
   const rows = tdShown().slice().reverse().map((l) => `${l.key === k ? "<b>" : ""}${esc(mdef(l.key).label)} ${pct(get(l.key))}${l.key === k ? "</b>" : ""}`).join("<br>");
-  return `<b>${esc(su ? SUITE_LABEL[su] + " mean" : name)}</b><br>${LET(i)} ${esc(SW[i].label)}<br>${rows}` + (ch ? `<br>${esc(mdef(ch.n.key).label)} (all parts) ${pct(get(ch.n.key))}` : "");
+  return `<b>${esc(su ? SUITE_LABEL[su] + " mean" : name)}</b>${taskLine(r, false)}<br>${LET(i)} ${esc(SW[i].label)}<br>${rows}` + (ch ? `<br>${esc(mdef(ch.n.key).label)} (all parts) ${pct(get(ch.n.key))}` : "");
 }
 
 // ---- cache hierarchy -------------------------------------------------------
@@ -746,7 +773,7 @@ function drawChControls() {
   $("ch-hint").textContent = (chView === "amat"
     ? "Average memory access time in core cycles per demand access, split by where the time goes: the L1 hit latency, waits on a line the L1 was already fetching (L1 in flight), then the time of new L1 misses: the L2's own wait on memory for its new misses (memory), its waits on a line it was already fetching (L2 in flight), ownership requests that move no data (data side), and the rest, the way to the L2 and back and its lookup (L2)."
     : "Share of demand accesses by where the line was: in the L1, already on its way to the L1 (L1 in flight: the access waits on a miss or prefetch issued before it), in the L2, already on its way from memory to the L2 (L2 in flight) or only in memory; on the data side, also stores that only needed ownership of a line and moved no data." + (chZoom ? " The axis is cut below the lowest L1 share, so the bars show the top of the L1 part and the misses." : "")) +
-    ` Per suite and side, one bar per sweep, the plain mean over checkpoints${sliceNote()}. Instruction accesses are fetch requests for a line; data accesses are loads and stores. Hover a bar for its values.`;
+    ` Per suite and side, one bar per sweep, the plain mean over checkpoints${sliceNote()}. Instruction accesses are fetch requests for a line; data accesses are loads and stores; page-table walks are on neither side. Wrong-path accesses are counted; the time an access waits before a blocked cache accepts it is not (the "blocked" rows of the table give the share of cycles each cache accepted no request). Hover a bar for its values.`;
 }
 let chAggMeans = {};
 function drawChAgg() {
@@ -785,9 +812,9 @@ function drawChAgg() {
 // sweep, on an axis shared by every card.
 function drawChCards(side) {
   const keys = chKeys(side), si = CH.sides.indexOf(side);
-  const groups = suites().map((su) => ({ su, runs: D.runs.filter((r) => r.suite === su && matches(r.name)).sort((a, b) => a.name.localeCompare(b.name)) })).filter((g) => g.runs.length);
+  const groups = cardGroups(keys);
   const vis = VIS();
-  const ax = chAxis(groups.flatMap((g) => g.runs.flatMap((r) => vis.map((i) => keys.map((k) => tdVal(r, k, i))))));
+  const ax = chAxis(groups.flatMap((g) => g.units.flatMap((x) => vis.map((i) => keys.map((k) => tdVal(x.u, k, i))))));
   const n = vis.length, bw = n > 4 ? 16 : 22, L = 44, Rm = 4, T = 6, B = 16, H = 150 + T + B;
   const W = Math.max(130, L + Rm + n * (bw + 6)), off = (W - L - Rm - n * (bw + 6)) / 2;
   const y = chY(ax, T, H - T - B);
@@ -800,95 +827,177 @@ function drawChCards(side) {
       if (vals.some((v) => v == null)) { s += `<rect x="${x}" y="${T}" width="${bw}" height="${H - T - B}" fill="none" stroke="var(--rule)" stroke-dasharray="3 3"/>`; return; }
       s += chStack(x, bw, vals, keys, y, (k) => `data-ch-name="${esc(r.name)}" data-ch-s="${si}" data-ch-i="${i}" data-ch-k="${k}"`, false);
     });
-    return `<div class="tdcard" data-name="${esc(r.name)}" style="width:${W + 18}px"><div class="t" title="${esc(r.name)}">${esc(r.name)}</div>${s}</svg></div>`;
+    return `<div class="tdcard" data-name="${esc(r.name)}" style="width:${W + 18}px">${cardTitle(r)}${s}</svg></div>`;
   };
-  $("pc-charts").innerHTML = groups.map((g) => `<h3>${SUITE_LABEL[g.su]}${agSuffix(g.su)} · ${g.runs.length}</h3><div class="tdcards">${g.runs.map(card).join("")}</div>`).join("");
+  $("pc-charts").innerHTML = cardsHtml(groups, card);
 }
 function chTip(rect) {
   const i = +rect.dataset.chI, k = rect.dataset.chK, su = rect.dataset.chSu, name = rect.dataset.chName, si = +rect.dataset.chS;
-  const side = CH.sides[si], keys = chKeys(side), r = su ? null : D.runs.find((x) => x.name === name);
+  const side = CH.sides[si], keys = chKeys(side), r = su ? null : pcFind(name);
   const get = (key) => su ? chAggMeans[su + si][i][key] : tdVal(r, key, i);
   const rows = keys.slice().reverse().map((key, q) => `${key === k ? "<b>" : ""}${esc(CH.levels[keys.length - 1 - q])} ${chFmt(get(key))}${key === k ? "</b>" : ""}`).join("<br>");
   const total = chView === "amat" ? `<br>AMAT ${chFmt(keys.reduce((a, key) => a + (get(key) || 0), 0))} cycles` : "";
-  return `<b>${esc(su ? SUITE_LABEL[su] + " mean" : name)}</b> · ${esc(side.label)}<br>${LET(i)} ${esc(SW[i].label)}<br>${rows}${total}`;
+  return `<b>${esc(su ? SUITE_LABEL[su] + " mean" : name)}</b> · ${esc(side.label)}${taskLine(r, false)}<br>${LET(i)} ${esc(SW[i].label)}<br>${rows}${total}`;
 }
 
 // ---- per checkpoint --------------------------------------------------------
 // One metric, a row per checkpoint and a bar per sweep: the window values,
 // or each other sweep's ratio to or difference from A.
-function pcRuns(su, m) {
-  const rs = D.runs.filter((r) => r.suite === su);
-  // "change" sorts by the first shown sweep after A; with none, by name
-  const b = VISO()[0];
-  const key = (r) => pcSort === "base" ? mval(r, m, 0, "value") : pcSort === "change" ? mval(r, m, b, isPct(m) ? "diff" : "ratio") : null;
-  return pcSort === "name" || (pcSort === "change" && b == null) ? rs.sort((a, b) => a.name.localeCompare(b.name))
-    : rs.sort((a, b) => { const x = key(a), y = key(b); if (x == null) return 1; if (y == null) return -1; return y - x; });
+//
+// Tasks: a run's task is its name before "@" (a cluster sweep runs several
+// checkpoints of a task as <task>@<cpt>; a SPEC task is a benchmark, its
+// checkpoints simpoints); a name without "@" is a task of one checkpoint.
+// Without "Aggregate metrics" every checkpoint is shown, grouped by task;
+// with it, one unit per task.
+const taskOf = (name) => { const j = name.indexOf("@"); return j < 0 ? name : name.slice(0, j); };
+const cptOf = (name) => { const j = name.indexOf("@"); return j < 0 ? "" : "@" + name.slice(j + 1); };
+const byName = (a, b) => a.localeCompare(b, "en", { numeric: true });
+const SPEEDUP = new Set(D.speedup || ["ipc"]);
+const MULTI = D.runs.some((r) => r.name.includes("@"));
+// Task units drawn last, by name, for the tooltips.
+let TASKS = new Map();
+const pcFind = (name) => (pcAgg && TASKS.get(name)) || D.runs.find((x) => x.name === name);
+const keptOf = (r) => { if (r.isTask) return r.cov; const k = (R(r).kept_insts || [])[0]; return k == null || !r.insts[0] ? null : k / r.insts[0]; };
+// One unit per task of runs, for metric keys: a pseudo-run whose view
+// holds, per key and sweep, the mean over the task's checkpoints with equal
+// weights (geometric for the speedup, IPC; arithmetic for every other
+// metric, shares included). Only the checkpoints with a value of every key
+// in every shown sweep (positive for the speedup) count, so every sweep and
+// every key of a stacked bar average the same checkpoints. cov: the mean
+// of the checkpoints' coverage in A.
+function taskUnits(runs, keys) {
+  const vis = VIS(), groups = new Map();
+  for (const r of runs) { const t = taskOf(r.name); if (!groups.has(t)) groups.set(t, []); groups.get(t).push(r); }
+  return [...groups].map(([t, rs]) => {
+    const ok = (r) => keys.every((k) => vis.every((i) => { const v = (R(r)[k] || [])[i]; return v != null && isFinite(v) && (!SPEEDUP.has(k) || v > 0); }));
+    const use = rs.filter(ok), view = {};
+    for (const k of keys)
+      view[k] = SW.map((_, i) => !use.length || !vis.includes(i) ? null : SPEEDUP.has(k)
+        ? Math.exp(use.reduce((a, r) => a + Math.log(R(r)[k][i]), 0) / use.length)
+        : use.reduce((a, r) => a + R(r)[k][i], 0) / use.length);
+    const cov = rs.map(keptOf).filter((v) => v != null);
+    return { name: t, suite: rs[0].suite, isTask: true, view, n: use.length, total: rs.length,
+      cpts: rs.map((r) => r.name).sort(byName), cov: cov.length ? cov.reduce((a, v) => a + v, 0) / cov.length : null };
+  });
 }
+// The units of one suite in display order, each {u, task}: tasks ordered by
+// pcSort on their task value (by name for the stacked views), a task's
+// checkpoints by checkpoint id. The search keeps a task when its name or a
+// checkpoint's matches (aggregated), or the matching checkpoints (not).
+function pcUnits(su, keys) {
+  const all = D.runs.filter((r) => r.suite === su), tasks = taskUnits(all, keys);
+  tasks.forEach((t) => TASKS.set(t.name, t));
+  const m = keys.length === 1 && !pcStacked() ? mdef(keys[0]) : null, b = VISO()[0];
+  const key = (u) => !m ? null : pcSort === "base" ? mval(u, m, 0, "value")
+    : pcSort === "change" && b != null ? mval(u, m, b, isPct(m) ? "diff" : "ratio") : null;
+  tasks.sort((x, y) => {
+    const kx = key(x), ky = key(y);
+    if (kx == null || ky == null) return kx == null && ky == null ? byName(x.name, y.name) : kx == null ? 1 : -1;
+    return ky - kx || byName(x.name, y.name);
+  });
+  if (pcAgg) return tasks.filter((t) => matches(t.name) || t.cpts.some(matches)).map((t) => ({ u: t, task: t.name }));
+  return tasks.flatMap((t) => all.filter((r) => taskOf(r.name) === t.name && matches(r.name))
+    .sort((x, y) => byName(x.name, y.name)).map((r) => ({ u: r, task: t.name })));
+}
+const AGG_NOTE = "Each task is the mean of its checkpoints' values with equal weights (geometric for IPC, arithmetic otherwise), over the checkpoints with a value in every shown sweep; SPEC simpoints weigh equally too, not by their SimPoint weights.";
+const POOL_NOTE = " A checkpoint's value is computed from its stats summed over the shown blocks or slices, so its IPC is not the mean of its block IPCs.";
+const aggHint = (stacked) => POOL_NOTE + (pcAgg ? " " + (stacked ? "Each task is the plain mean of its checkpoints' values, with equal weights, over the checkpoints with every part in every shown sweep; SPEC simpoints weigh equally too, not by their SimPoint weights." : AGG_NOTE)
+  : MULTI ? " Checkpoints are grouped by task." : "");
 function drawPc() {
   if (!$("pc").open) return;
+  TASKS = new Map();
+  $("pc-agg").checked = pcAgg;
   $("pc-modes").hidden = pcStacked();
   $("pc-sort").disabled = pcStacked();
   $("pc-tbl-wrap").hidden = pcStacked();
   const b = VISO()[0];
   $("pc-sort-change").textContent = b == null ? "by change (no sweep shown but A)" : `by change, ${LET(b)} against A`;
+  const per = pcAgg ? "task" : "checkpoint";
   if (pcMetric === "td") {
-    $("pc-hint").textContent = `Top-down breakdown of each checkpoint at the level chosen above, one bar per sweep${sliceNote()}; a dashed outline marks a sweep with no value. Hover a bar for its values.`;
+    $("pc-hint").textContent = `Top-down breakdown of each ${per} at the level chosen above, one bar per sweep${sliceNote()}; a dashed outline marks a sweep with no value.${aggHint(true)} Hover a bar for its values.`;
     drawTdCards(); highlight(); return;
   }
   if (pcSide()) {
     const side = pcSide();
-    $("pc-hint").textContent = `${side.label}: ${chView === "amat" ? "AMAT in cycles per demand access, by level" : "share of demand accesses served by each level" + (chZoom ? ", axis cut below the lowest L1 share" : "")} (the view chosen under Cache hierarchy above), one bar per sweep${sliceNote()}; a dashed outline marks a sweep with no value. Hover a bar for its values.`;
+    $("pc-hint").textContent = `${side.label}: ${chView === "amat" ? "AMAT in cycles per demand access, by level" : "share of demand accesses served by each level" + (chZoom ? ", axis cut below the lowest L1 share" : "")} (the view chosen under Cache hierarchy above), one bar per sweep${sliceNote()}; a dashed outline marks a sweep with no value.${aggHint(true)} Hover a bar for its values.`;
     drawChCards(side); highlight(); return;
   }
   const m = mdef(pcMetric), md = pcMode, idx = VIS().filter((i) => md === "value" || i > 0);
-  $("pc-hint").textContent = `${m.label} (${unitOf(m, md)})${sliceNote()}. ${md === "value" ? "One bar per sweep." : "One bar per sweep against A; the dark line marks no change."} Hover a column for its values; click to keep the highlight.`;
-  // Vertical grouped bars: every checkpoint on the x axis, one bar per
-  // sweep, the colours named in the legend above the charts.
-  const Wd = Math.max(480, $("pc-charts").clientWidth || 900), L = 58, Rm = 8, T = 12, PH = 230;
+  $("pc-hint").textContent = `${m.label} (${unitOf(m, md)})${sliceNote()}. ${md === "value" ? "One bar per sweep." : "One bar per sweep against A; the dark line marks no change."}${aggHint(false)} Hover a column for its values; click to keep the highlight.`;
+  // Vertical grouped bars: every checkpoint (or task) on the x axis, one
+  // bar per sweep, the colours named in the legend above the charts. Not
+  // aggregated, a task's checkpoints sit together, a gap between tasks, the
+  // task's name under a bracket and each checkpoint's id above it.
   const ref = md === "ratio" ? 1 : 0;
   const legend = `<div class="legend pclegend">` + idx.map((i) => `<span><span class="sw" style="background:${SC(i)}"></span><b>${LET(i)}</b>&nbsp;${esc(SW[i].label)}</span>`).join("") +
     (md === "value" ? "" : `<span class="hint">change against <b>A</b> ${esc(SW[0].label)}</span>`) + `</div>`;
   $("pc-charts").innerHTML = legend + suites().map((su) => {
-    const runs = pcRuns(su, m).filter((r) => matches(r.name));
-    if (!runs.length || !idx.length) return "";
-    const vs = runs.flatMap((r) => idx.map((i) => mval(r, m, i, md))).filter((v) => v != null && isFinite(v));
+    const units = pcUnits(su, [m.key]);
+    if (!units.length || !idx.length) return "";
+    const grouped = !pcAgg && MULTI, nt = new Set(units.map((x) => x.task)).size, gaps = grouped ? nt - 1 : 0;
+    const vs = units.flatMap((x) => idx.map((i) => mval(x.u, m, i, md))).filter((v) => v != null && isFinite(v));
     let lo = Math.min(ref, ...vs), hi = Math.max(ref, ...vs);
     if (hi === lo) hi = lo + 1;
     const pad = (hi - lo) * 0.04; if (lo < ref) lo -= pad; hi += pad;
-    const gw = (Wd - L - Rm) / runs.length, bw = Math.max(1.5, Math.min(16, (gw - 3) / idx.length));
-    const fs = gw < 14 ? 8 : 10, maxc = 24;
-    const B = 12 + Math.ceil(Math.min(maxc, Math.max(...runs.map((r) => r.name.length))) * fs * 0.6 * Math.sin(Math.PI / 3));
-    const H = T + PH + B;
-    const y = (v) => T + PH * (1 - (v - lo) / (hi - lo));
-    let s = `<svg viewBox="0 0 ${Wd} ${H}" width="${Wd}" height="${H}" style="width:${Wd}px" role="img" aria-label="${esc(m.label)} per ${SUITE_LABEL[su]} checkpoint">`;
+    let Wd = Math.max(480, $("pc-charts").clientWidth || 900);
+    const L = 58, Rm = 8, T = 12, PH = 230, avail = Wd - L - Rm;
+    // column width gw, gap between tasks g (at least 6 px); at least 4 px a
+    // column, the chart scrolling sideways past that
+    let gw = avail / (units.length + 0.8 * gaps), g = 0.8 * gw;
+    if (gaps && g < 6) { g = 6; gw = (avail - g * gaps) / units.length; }
+    if (gw < 4) { gw = 4; Wd = L + Rm + gw * units.length + g * gaps; }
+    const bw = Math.max(0.6, Math.min(16, (gw - (gw > 6 ? 3 : 1)) / idx.length));
+    const fs = gw < 14 && !grouped ? 8 : 10, maxc = 24;
+    const lab = (x) => x.u.name.length > maxc ? x.u.name.slice(0, maxc - 1) + "…" : x.u.name;
+    const rot = (len, f) => Math.ceil(Math.min(maxc, len) * f * 0.6 * Math.sin(Math.PI / 3));
+    // grouped: checkpoint ids (rotated, when a column is wide enough), then
+    // the bracket and the task names
+    const ids = grouped && gw >= 9, idH = ids ? 8 + Math.max(...units.map((x) => cptOf(x.u.name).length)) * 5 : 0;
+    const B = grouped ? 14 + idH + rot(Math.max(...units.map((x) => x.task.length)), 10)
+      : 12 + rot(Math.max(...units.map((x) => x.u.name.length)), fs);
+    const H = T + PH + B, y = (v) => T + PH * (1 - (v - lo) / (hi - lo));
+    let s = `<svg viewBox="0 0 ${Wd} ${H}" width="${Wd}" height="${H}" style="width:${Wd}px" role="img" aria-label="${esc(m.label)} per ${SUITE_LABEL[su]} ${per}">`;
     for (const tk of niceTicks(lo, hi, 5)) {
       if (tk < lo || tk > hi) continue;
       s += `<line x1="${L}" x2="${Wd - Rm}" y1="${y(tk).toFixed(1)}" y2="${y(tk).toFixed(1)}" stroke="var(--grid)"/><text x="${L - 5}" y="${(y(tk) + 3.5).toFixed(1)}" text-anchor="end">${esc(fmt(tk, m, md))}</text>`;
     }
-    runs.forEach((r, j) => {
-      const gx = L + j * gw, x0 = gx + (gw - bw * idx.length) / 2, cx = gx + gw / 2;
-      const nm = r.name.length > maxc ? r.name.slice(0, maxc - 1) + "…" : r.name;
-      s += `<g class="pcrow" data-name="${esc(r.name)}"><rect class="bg" x="${gx.toFixed(1)}" y="${T}" width="${gw.toFixed(1)}" height="${H - T}" fill="transparent"/>` +
-        `<text transform="translate(${cx.toFixed(1)},${T + PH + 8}) rotate(-60)" text-anchor="end" style="font-size:${fs}px;fill:var(--ink-2)">${esc(nm)}</text>`;
+    let gx = L, spans = [];
+    units.forEach((x, j) => {
+      if (j && grouped && x.task !== units[j - 1].task) gx += g;
+      const r = x.u, x0 = gx + (gw - bw * idx.length) / 2, cx = gx + gw / 2;
+      if (!spans.length || spans[spans.length - 1].task !== x.task) spans.push({ task: x.task, a: gx, n: 0 });
+      spans[spans.length - 1].b = gx + gw; spans[spans.length - 1].n++;
+      s += `<g class="pcrow" data-name="${esc(r.name)}"><rect class="bg" x="${gx.toFixed(1)}" y="${T}" width="${gw.toFixed(1)}" height="${(grouped ? PH + 4 + idH : H - T).toFixed(1)}" fill="transparent"/>`;
+      if (!grouped) s += `<text transform="translate(${cx.toFixed(1)},${T + PH + 8}) rotate(-60)" text-anchor="end" style="font-size:${fs}px;fill:var(--ink-2)">${esc(lab(x))}</text>`;
+      else if (ids) s += `<text transform="translate(${(cx + 3).toFixed(1)},${T + PH + 4}) rotate(-90)" text-anchor="end" style="font-size:8px;fill:var(--ink-3)">${esc(cptOf(r.name))}</text>`;
       idx.forEach((i, q) => {
         const v = mval(r, m, i, md), bx = x0 + q * bw;
         if (v == null || !isFinite(v)) {
-          s += `<text transform="translate(${(bx + bw / 2 + 3).toFixed(1)},${(y(ref) - 3).toFixed(1)}) rotate(-90)" style="font-size:8px;fill:var(--ink-3)">N/A</text>`;
+          if (gw >= 9) s += `<text transform="translate(${(bx + bw / 2 + 3).toFixed(1)},${(y(ref) - 3).toFixed(1)}) rotate(-90)" style="font-size:8px;fill:var(--ink-3)">N/A</text>`;
           return;
         }
         const ya = y(Math.max(v, ref)), yb = y(Math.min(v, ref));
-        s += `<rect x="${bx.toFixed(1)}" y="${ya.toFixed(1)}" width="${Math.max(1, bw - (bw > 4 ? 1 : 0)).toFixed(1)}" height="${Math.max(1, yb - ya).toFixed(1)}" fill="${SC(i)}"/>`;
+        s += `<rect x="${bx.toFixed(1)}" y="${ya.toFixed(1)}" width="${Math.max(0.6, bw - (bw > 4 ? 1 : 0)).toFixed(1)}" height="${Math.max(1, yb - ya).toFixed(1)}" fill="${SC(i)}"/>`;
       });
       s += "</g>";
+      gx += gw;
     });
+    if (grouped) for (const sp of spans) {
+      const yb = T + PH + 4 + idH, c = (sp.a + sp.b) / 2;
+      s += `<path d="M${(sp.a + 0.5).toFixed(1)},${yb - 3}V${yb}H${(sp.b - 0.5).toFixed(1)}V${yb - 3}" fill="none" stroke="var(--ink-3)"/>` +
+        `<text transform="translate(${c.toFixed(1)},${yb + 8}) rotate(-60)" text-anchor="end" style="font-size:10px;fill:var(--ink-2)">${esc(sp.task.length > maxc ? sp.task.slice(0, maxc - 1) + "…" : sp.task)}</text>`;
+    }
     s += `<line x1="${L}" x2="${Wd - Rm}" y1="${y(ref).toFixed(1)}" y2="${y(ref).toFixed(1)}" stroke="var(--ink-3)"/>`;
-    return `<h3>${SUITE_LABEL[su]}${agSuffix(su)} · ${runs.length}</h3><div style="overflow-x:auto">${s}</svg></div>`;
+    const count = pcAgg ? `${units.length} task${units.length === 1 ? "" : "s"}` : `${units.length} checkpoint${units.length === 1 ? "" : "s"}${MULTI ? `, ${nt} task${nt === 1 ? "" : "s"}` : ""}`;
+    return `<h3>${SUITE_LABEL[su]}${agSuffix(su)} · ${count}</h3><div style="overflow-x:auto">${s}</svg></div>`;
   }).join("");
   drawTable();
 }
+// A task unit's line in a tooltip: the checkpoints its means are over.
+const taskLine = (r, geo) => r && r.isTask ? `<br>${geo ? "geometric" : "arithmetic"} mean of ${r.n} of ${r.total} checkpoint${r.total === 1 ? "" : "s"}` : "";
 function pcTip(name) {
-  const r = D.runs.find((x) => x.name === name), m = mdef(pcMetric);
-  return `<b>${esc(name)}</b><br>${esc(m.label)}<br>` + VIS().map((i) => {
+  const r = pcFind(name), m = mdef(pcMetric);
+  return `<b>${esc(name)}</b>${taskLine(r, SPEEDUP.has(m.key))}<br>${esc(m.label)}<br>` + VIS().map((i) => {
     const sw = SW[i], v = mval(r, m, i, "value");
     const d = i ? ` (${isPct(m) ? fmt(mval(r, m, i, "diff"), m, "diff") : fmt(mval(r, m, i, "ratio"), m, "ratio")})` : "";
     return `${LET(i)} ${esc(sw.label)}: ${fmt(v, m)}${d}`;
@@ -896,19 +1005,23 @@ function pcTip(name) {
 }
 function drawTable() {
   const m = mdef(pcMetric); if (!m) return;
-  const cols = [{ k: "suite", l: "Suite" }, { k: "name", l: "Checkpoint" }, { k: "kept", l: "Coverage (A)" }]
+  const cols = [{ k: "suite", l: "Suite" }, { k: "name", l: pcAgg ? "Task" : "Checkpoint" }]
+    .concat(pcAgg ? [{ k: "n", l: "Checkpoints" }] : [])
+    .concat([{ k: "kept", l: pcAgg ? "Coverage (A, mean)" : "Coverage (A)" }])
     .concat(VIS().filter((i) => pcMode === "value" || i > 0).map((i) => ({ k: "c" + i, i, l: `${LET(i)} ${SW[i].label}` })));
-  const kept = (r) => { const k = (R(r).kept_insts || [])[0]; return k == null || !r.insts[0] ? null : k / r.insts[0]; };
-  const val = (r, c) => c.i != null ? mval(r, m, c.i, pcMode) : c.k === "kept" ? kept(r) : r[c.k];
-  const su = suites(), rows = D.runs.filter((r) => su.includes(r.suite) && matches(r.name));
+  const val = (r, c) => c.i != null ? mval(r, m, c.i, pcMode) : c.k === "kept" ? keptOf(r) : r[c.k];
+  const su = suites();
+  const rows = pcAgg ? su.flatMap((x) => pcUnits(x, [m.key]).map((y) => y.u)) : D.runs.filter((r) => su.includes(r.suite) && matches(r.name));
   const sc = cols.find((c) => c.k === sortKey) || cols[1];
   rows.sort((a, b) => {
     const x = val(a, sc), y2 = val(b, sc);
     if (x == null) return 1; if (y2 == null) return -1;
-    return (typeof x === "string" ? x.localeCompare(y2) : x - y2) * sortDir;
+    return (typeof x === "string" ? byName(x, y2) : x - y2) * sortDir;
   });
+  const cell = (r, c) => c.i != null ? fmt(val(r, c), m, pcMode) : c.k === "kept" ? (val(r, c) == null ? "N/A" : pct0(val(r, c)))
+    : c.k === "suite" ? SUITE_LABEL[r.suite] : c.k === "n" ? `${r.n} of ${r.total}` : esc(r[c.k]);
   $("tbl").innerHTML = `<thead><tr>${cols.map((c, j) => `<th tabindex="0" data-k="${c.k}" style="${j === 1 ? "text-align:left" : ""}">${esc(c.l)}${sc.k === c.k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>` +
-    rows.map((r) => `<tr data-name="${esc(r.name)}">${cols.map((c, j) => `<td style="${j === 1 ? "text-align:left" : ""}">${c.i != null ? fmt(val(r, c), m, pcMode) : c.k === "kept" ? (val(r, c) == null ? "N/A" : pct0(val(r, c))) : c.k === "suite" ? SUITE_LABEL[r.suite] : esc(r[c.k])}</td>`).join("")}</tr>`).join("") + "</tbody>";
+    rows.map((r) => `<tr data-name="${esc(r.name)}">${cols.map((c, j) => `<td style="${j === 1 ? "text-align:left" : ""}">${cell(r, c)}</td>`).join("")}</tr>`).join("") + "</tbody>";
   highlight();
 }
 
@@ -1126,8 +1239,9 @@ function highlight() {
     c.classList.toggle("hi", n === name);
     c.classList.toggle("dim", !matches(n));
   });
-  document.querySelectorAll("#tbl tbody tr").forEach((tr) => tr.classList.toggle("hi", tr.dataset.name === name));
-  document.querySelectorAll(".tdcard, .pcrow").forEach((c) => c.classList.toggle("hi", c.dataset.name === name));
+  const is = (n) => !!name && (n === name || (pcAgg && n === taskOf(name)));
+  document.querySelectorAll("#tbl tbody tr").forEach((tr) => tr.classList.toggle("hi", is(tr.dataset.name)));
+  document.querySelectorAll(".tdcard, .pcrow").forEach((c) => c.classList.toggle("hi", is(c.dataset.name)));
 }
 const tip = $("tip");
 function showTip(html, e) {
@@ -1222,7 +1336,8 @@ function filtersChanged() {
   $("cathint").hidden = !what;
   if (what) $("cathint").textContent = `Agentic values over ${what}. Cycles are these slices' simulated time. ` +
     (edge && !iso ? "Every kept block lies inside one thread run, so its misses and stalls are its own. " : "Misses and stalls are shared out from the stats blocks by instruction overlap. ") +
-    "Windows with under 1M instructions of this category have no value. SPEC is always the whole window.";
+    "Windows with under 1M instructions of this category have no value. SPEC is always the whole window." +
+    (!d ? " Idle is left out so that its WFI time does not count as cycles; \"Included\" restores the whole window, with the core's own cycles (which stop in WFI)." : "");
   edgeHint(); save(); drawAll();
 }
 // Share of the agentic instructions the current edge setting keeps in A,
@@ -1254,6 +1369,7 @@ $("pc-metric").value = pcMetric;
 $("pc-metric").onchange = (e) => { pcMetric = e.target.value; save(); drawPc(); };
 $("pc-sort").value = pcSort;
 $("pc-sort").onchange = (e) => { pcSort = e.target.value; save(); drawPc(); };
+$("pc-agg").onchange = (e) => { pcAgg = e.target.checked; save(); drawPc(); };
 $("pc-modes").innerHTML = MODES.map(([k, l]) => `<button data-mode="${k}" aria-pressed="${k === pcMode}">${esc(l)}</button>`).join("");
 $("pc-modes").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; pcMode = b.dataset.mode; document.querySelectorAll("#pc-modes button").forEach((x) => x.setAttribute("aria-pressed", x === b)); save(); drawPc(); };
 $("v-modes").innerHTML = MODES.map(([k, l]) => `<button data-mode="${k}" aria-pressed="${k === vMode}">${esc(l)}</button>`).join("");

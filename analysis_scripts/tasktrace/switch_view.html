@@ -1,0 +1,741 @@
+<title>Context-Switch Study</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: summary strip, sweeps, the measured slices and the checkpoint
+   filter, then Headroom: around context switches (metric table and
+   before x after grid), kernel-heavy blocks (metric table and charts
+   over the threshold) and per checkpoint; then Frames: every metric
+   around a switch block, relative to it. Colours match
+   compare_view.html. */
+:root {
+  --bg: #f4f6f7; --panel: #fdfdfd; --ink: #13171b; --ink-2: #4a535c;
+  --ink-3: #85909a; --rule: #dfe3e7; --grid: #e9ecef; --focus: #2a78d6;
+  --median: #13171b;
+  --s0: #2a78d6; --s1: #eb6834; --s2: #1baf7a; --s3: #eda100;
+  --s4: #e87ba4; --s5: #008300; --s6: #6250d6; --s7: #e34948;
+  --s8: #0e8fa3; --s9: #9c4fb3; --s10: #8c6d3f; --s11: #7f9a1f;
+  --s12: #5d6b78; --s13: #c4366f; --s14: #3f5bb5; --s15: #d98a5b;
+  --td-ret: #1baf7a; --td-bad: #e34948; --td-fe: #2a78d6; --td-be: #eda100;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-label: "IBM Plex Sans Condensed", "Arial Narrow", "IBM Plex Sans", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111416; --panel: #171b1e; --ink: #eef1f3; --ink-2: #b5bec6;
+    --ink-3: #7b858f; --rule: #2a3035; --grid: #20262a; --focus: #3987e5;
+    --median: #eef1f3;
+    --s0: #3987e5; --s1: #d95926; --s2: #199e70; --s3: #c98500;
+    --s4: #d55181; --s5: #008300; --s6: #9085e9; --s7: #e66767;
+    --s8: #22a9bd; --s9: #b77bcc; --s10: #a8875a; --s11: #9ab83a;
+    --s12: #8a98a5; --s13: #e0628f; --s14: #6f86d8; --s15: #e0a07a;
+    --td-ret: #199e70; --td-bad: #e66767; --td-fe: #3987e5; --td-be: #c98500;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111416; --panel: #171b1e; --ink: #eef1f3; --ink-2: #b5bec6;
+  --ink-3: #7b858f; --rule: #2a3035; --grid: #20262a; --focus: #3987e5;
+  --median: #eef1f3;
+  --s0: #3987e5; --s1: #d95926; --s2: #199e70; --s3: #c98500;
+  --s4: #d55181; --s5: #008300; --s6: #9085e9; --s7: #e66767;
+  --s8: #22a9bd; --s9: #b77bcc; --s10: #a8875a; --s11: #9ab83a;
+  --s12: #8a98a5; --s13: #e0628f; --s14: #6f86d8; --s15: #e0a07a;
+  --td-ret: #199e70; --td-bad: #e66767; --td-fe: #3987e5; --td-be: #c98500;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body);
+  font-size: 14px; line-height: 1.45; padding-inline: 16px;
+  padding-block: 20px 40px; margin: 0;
+}
+.wrap { max-width: 1400px; margin-inline: auto; display: grid; gap: 16px; }
+header { display: grid; gap: 6px; }
+h1 { font-family: var(--font-label); font-weight: 600; font-size: 22px; margin: 0; }
+.sub { color: var(--ink-2); font-family: var(--font-data); font-size: 12px; overflow-wrap: anywhere; }
+h2, details > summary {
+  font-family: var(--font-label); font-weight: 600; font-size: 13px;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); margin: 8px 0 0;
+}
+h3 { font-family: var(--font-label); font-weight: 600; font-size: 13px; margin: 0; }
+details > summary { cursor: pointer; padding: 4px 0; margin: 0; }
+details > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+details[open] > summary { margin-bottom: 8px; }
+/* Sub-sections: collapsible like the main ones, in the h3 style. */
+details.sub-sec > summary { font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+details.sub-sec { display: grid; gap: 10px; }
+.section { display: grid; gap: 10px; }
+.strip { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.kv { display: grid; gap: 2px; }
+.kv .k { font-family: var(--font-label); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.kv .v { font-family: var(--font-data); font-size: 15px; font-variant-numeric: tabular-nums; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--panel); }
+.seg button {
+  font: 500 13px var(--font-body); color: var(--ink); background: none; border: 0;
+  padding: 6px 12px; cursor: pointer; border-right: 1px solid var(--rule); min-height: 32px;
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.seg button:disabled { color: var(--ink-3); background: none; cursor: default; }
+.seg button:focus-visible, input:focus-visible, select:focus-visible, th:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.pick button { display: inline-flex; align-items: center; gap: 0; font: 13px var(--font-body); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 9px; min-height: 30px; cursor: pointer; }
+.pick button[aria-pressed="false"] { color: var(--ink-3); background: none; border-style: dashed; }
+.pick button[aria-pressed="false"] .sw { opacity: 0.25; }
+.pick button:disabled { cursor: default; }
+.pick button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pick .act { border: 0; background: none; color: var(--ink-2); text-decoration: underline; padding: 4px 4px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+input[type="search"] {
+  font: 13px var(--font-data); color: var(--ink); background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 6px; padding: 6px 10px; min-height: 32px; width: 220px; max-width: 100%;
+}
+select { font: 13px var(--font-body); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; min-height: 32px; max-width: 100%; }
+.hint { color: var(--ink-3); font-size: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 10px 4px; min-width: 0; }
+.panel .t { font-family: var(--font-label); font-weight: 600; font-size: 13px; }
+.panel .u { color: var(--ink-3); font-size: 11px; font-family: var(--font-data); }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: var(--font-data); font-size: 10px; fill: var(--ink-3); }
+.tableWrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
+table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { padding: 5px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+th { font-family: var(--font-label); font-weight: 600; color: var(--ink-2); position: sticky; top: 0; background: var(--panel); }
+td { font-family: var(--font-data); }
+.sortable th { cursor: pointer; }
+.sortable th:first-child, .sortable td:first-child { text-align: left; }
+tr.hi td { background: color-mix(in srgb, var(--focus) 12%, transparent); }
+.sortable tbody tr { cursor: pointer; }
+#tip {
+  position: fixed; pointer-events: none; background: var(--ink); color: var(--panel);
+  font: 12px var(--font-data); padding: 6px 8px; border-radius: 6px; display: none; z-index: 5; max-width: 360px;
+}
+
+.hm { border-collapse: separate; border-spacing: 2px; width: auto; }
+.hm td, .hm th { border: 0; padding: 0; text-align: center; font-family: var(--font-data); }
+.hm th { font-weight: 500; color: var(--ink-3); font-size: 11px; padding: 2px 6px; position: static; background: none; }
+.hm td.c { width: 74px; height: 44px; border-radius: 4px; cursor: pointer; font-size: 12px; line-height: 1.15; }
+.hm td.c small { display: block; font-size: 10px; opacity: 0.8; }
+.hm td.c.cur { outline: 2px solid var(--ink); outline-offset: -1px; }
+.hm td.c.na { color: var(--ink-3); background: var(--grid); }
+.mt td:first-child, .mt th:first-child { text-align: left; font-family: var(--font-body); }
+.mt th.sw0 { border-left: 1px solid var(--rule); text-align: center; }
+.mt td.first { border-left: 1px solid var(--rule); }
+.mt tr.foot td { color: var(--ink-2); background: var(--bg); }
+.mt .x { color: var(--ink-3); font-size: 10px; }
+.cklist { display: flex; flex-wrap: wrap; gap: 6px 10px; max-height: 260px; overflow: auto; padding: 8px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
+.cklist .task { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; font-size: 12.5px; padding: 2px 6px; border: 1px solid var(--grid); border-radius: 6px; }
+.cklist .task.multi { border-style: dashed; border-color: var(--rule); }
+.cklist label { cursor: pointer; white-space: nowrap; }
+.cklist .cpt { color: var(--ink-2); font-family: var(--font-data); font-size: 11.5px; }
+.cklist .dim { opacity: 0.35; }
+input[type="number"] { font: 13px var(--font-data); width: 64px; min-height: 30px; padding: 4px 6px; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 12px; }
+</style>
+<div class="wrap">
+  <header>
+    <h1>Context-switch study</h1>
+    <div class="sub" id="sub"></div>
+  </header>
+  <div class="strip" id="strip"></div>
+  <div class="legend pick" id="legend" role="group" aria-label="Sweeps shown"></div>
+  <div class="controls">
+    <label class="hint">Measured slices <select id="set"></select></label>
+    <span class="hint" id="set-desc"></span>
+  </div>
+  <details class="sub-sec" id="ck-sec">
+    <summary id="ck-sum">Checkpoints</summary>
+    <div class="controls">
+      <input type="search" id="ck-find" placeholder="Find a checkpoint or task" aria-label="Find a checkpoint or task">
+      <span class="seg" role="group" aria-label="Select checkpoints">
+        <button id="ck-all">Select all</button>
+        <button id="ck-none">Select none</button>
+        <button id="ck-match">Select only the matches</button>
+      </span>
+    </div>
+    <div class="hint">Every aggregate on the page is over the selected checkpoints; select one to see that checkpoint alone. A task's checkpoints (task@checkpoint) sit in one box; its checkbox selects them all.</div>
+    <div class="cklist" id="ck-list"></div>
+  </details>
+  <details class="sub-sec" id="mt-sec">
+    <summary id="mt-sum">Metrics</summary>
+    <div class="controls">
+      <span class="seg" role="group" aria-label="Select metrics">
+        <button id="mt-default">Default selection</button>
+        <button id="mt-all">Select all</button>
+        <button id="mt-none">Select none</button>
+      </span>
+    </div>
+    <div class="hint">The metrics in the Headroom tables and the Frames charts. The single-metric choices (grid, kernel chart, per checkpoint) always offer every metric. Hover a metric for its definition.</div>
+    <div class="cklist" id="mt-list"></div>
+  </details>
+  <div class="hint" id="notes" hidden></div>
+  <div class="hint" id="loading" hidden></div>
+
+  <details id="hr" open>
+    <summary>Headroom</summary>
+    <div class="section">
+      <div class="hint">How much the selected metrics change when some stats blocks are left out: an ideal bound on what removing that cost would gain. Each checkpoint's metrics are recomputed from its stats summed over the kept blocks (for slices, the kept blocks shared out across their slices by instruction overlap, cycles from the slices' simulated time) and divided by the same checkpoint's value with nothing left out. The aggregate is the geometric mean of these ratios for IPC and their arithmetic mean for every other metric, each checkpoint weighted equally, over the selected checkpoints that have the metric in every shown sweep. Each sweep is set against its own full window; "vs A" sets a configuration's full window against A's, its own effect, with the same means. A sweep in which a metric has no events (L1D misses with a perfect L1D) shows 0 and no change, and does not narrow the checkpoints of the others. The IPC change is the speedup if the left-out blocks ran at the kept blocks' CPI; the left-out stretches are also different work, so read it with the coverage, the share of instructions kept.</div>
+
+      <details class="sub-sec" id="hr-sw" open>
+        <summary>Around context switches</summary>
+        <div class="controls">
+          <label class="hint">Blocks before <input type="number" id="bef" min="0" step="1"></label>
+          <label class="hint">Blocks after <input type="number" id="aft" min="0" step="1"></label>
+          <label class="hint"><input type="checkbox" id="swb"> Drop the switch block</label>
+        </div>
+        <div class="hint" id="sw-hint"></div>
+        <div class="tableWrap"><table class="mt" id="sw-tbl"></table></div>
+        <div class="controls">
+          <label class="hint">Grid of <select id="hm-metric"></select></label>
+          <label class="hint">in <select id="hm-sweep"></select></label>
+        </div>
+        <div class="hint" id="hm-hint"></div>
+        <div style="overflow-x:auto" id="hm"></div>
+        <div class="controls">
+          <span class="hint">Blocks removed</span>
+          <span class="seg" role="group" aria-label="Sides" id="side-mode">
+            <button data-v="both">Both sides equally</button>
+            <button data-v="after">After only</button>
+            <button data-v="before">Before only</button>
+          </span>
+          <span class="seg" role="group" aria-label="Quantity" id="side-q">
+            <button data-v="ratio">Change against full</button>
+            <button data-v="value">Value</button>
+          </span>
+        </div>
+        <div class="hint" id="side-hint"></div>
+        <div class="charts" id="side-charts"></div>
+      </details>
+
+      <details class="sub-sec" id="hr-k" open>
+        <summary>Kernel-heavy blocks</summary>
+        <div class="controls">
+          <label class="hint">Drop blocks with a kernel share above <input type="range" id="kx" min="0" step="1" style="vertical-align:middle"> <b id="kx-v"></b></label>
+          <label class="hint">Chart <select id="k-metric"></select></label>
+        </div>
+        <div class="hint" id="k-hint"></div>
+        <div class="tableWrap"><table class="mt" id="k-tbl"></table></div>
+        <div class="charts" id="k-charts"></div>
+      </details>
+
+      <details class="sub-sec" id="hr-pc">
+        <summary>Per checkpoint</summary>
+        <div class="controls">
+          <label class="hint">Metric <select id="pc-metric"></select></label>
+          <span class="seg" role="group" aria-label="Blocks left out" id="pc-src">
+            <button data-src="sw">Around switches</button>
+            <button data-src="k">Kernel-heavy blocks</button>
+          </span>
+        </div>
+        <div class="hint" id="pc-hint"></div>
+        <div class="tableWrap"><table class="sortable" id="pc-tbl"></table></div>
+      </details>
+    </div>
+  </details>
+
+  <details id="fr" open>
+    <summary>Frames</summary>
+    <div class="section">
+      <div class="hint">How the metrics evolve around a context switch. A frame is the switch block (block 0, holding at least one switch) and the k blocks before and after it. In every frame, each block's value of a metric is divided by the same frame's block-0 value; the ratios are averaged over the checkpoint's frames (geometric mean for IPC, arithmetic otherwise), then over the selected checkpoints as in Headroom, every checkpoint weighted equally. So block 0 is 1, and a curve above 1 is a metric higher than in the switch block. A block counts only when at least a quarter of its instructions are in the measured slices; a frame whose block 0 has no value, or zero (no misses), gives no ratio.</div>
+      <div class="controls">
+        <label class="hint">Blocks each side (k) <input type="number" id="fk" min="1" step="1"></label>
+        <label class="hint"><input type="checkbox" id="funiq"> Unique frames only</label>
+        <span class="seg" role="group" aria-label="Switch kind" id="fkind">
+          <button data-v="all">All switches</button>
+          <button data-v="thread">Thread</button>
+          <button data-v="process">Process</button>
+          <button data-v="kernel">Kernel thread</button>
+        </span>
+      </div>
+      <div class="hint" id="fr-hint"></div>
+      <div class="tableWrap"><table class="mt" id="fr-tbl"></table></div>
+      <div class="charts" id="fr-charts"></div>
+    </div>
+  </details>
+</div>
+<div id="tip"></div>
+<script id="data" type="application/json">__SWITCH_DATA__</script>
+<script>
+const $ = (id) => document.getElementById(id);
+// Lists of numbers come packed (switch_study.pack): "~" + base64 of
+// little-endian 16-bit codes, 0 None, 1 zero, else exp((code - 32768) /
+// PACK_SCALE).
+const PACK_SCALE = 2000;
+function unpack(x) {
+  if (typeof x === "string" && x[0] === "~") {
+    const b = atob(x.slice(1)), out = new Array(b.length >> 1);
+    for (let i = 0; i < out.length; i++) {
+      const c = b.charCodeAt(2 * i) | (b.charCodeAt(2 * i + 1) << 8);
+      out[i] = c === 0 ? null : c === 1 ? 0 : Math.exp((c - 32768) / PACK_SCALE);
+    }
+    return out;
+  }
+  if (Array.isArray(x)) return x.map(unpack);
+  if (x && typeof x === "object") { for (const k in x) x[k] = unpack(x[k]); return x; }
+  return x;
+}
+const D = JSON.parse($("data").textContent);
+// Values come from switch.data/<sweep>-<set>.js (switch_study.write_page),
+// loaded when a shown sweep needs the chosen set: SWDATA fills
+// r.s[i].sets[set] and redraws once nothing is pending.
+for (const r of D.runs) for (const x of r.s) if (x) x.sets = {};
+const LOADED = {};
+function fill(i, key, obj) {
+  const d = unpack(obj);
+  for (const r of D.runs) if (r.s[i] && d[r.name]) r.s[i].sets[key] = d[r.name];
+  LOADED[i + "|" + key] = true;
+}
+window.SWDATA = (i, key, obj) => { fill(i, key, obj); if (ready()) drawAll(); };
+// Whether the shown sweeps' data for the chosen set is in, starting the
+// loads that are not.
+function ready() {
+  let ok = true;
+  for (const i of VIS()) {
+    const k = i + "|" + setKey, f = D.files[i][setKey];
+    if (!f || LOADED[k] === true) continue;
+    // a self-contained page (switch_study.py --inline) holds the values in
+    // a JSON block: decode it now
+    if (f[0] === "#") { const el = document.getElementById(f.slice(1)); if (el) fill(i, setKey, JSON.parse(el.textContent)); LOADED[k] = true; continue; }
+    ok = false;
+    if (LOADED[k] !== "loading") {
+      LOADED[k] = "loading";
+      const sc = document.createElement("script");
+      sc.src = f;
+      sc.onerror = () => { LOADED[k] = true; $("loading").hidden = false; $("loading").textContent = `Could not load ${f}: keep the switch.data folder next to this page.`; };
+      document.head.appendChild(sc);
+    }
+  }
+  return ok;
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const K = D.k, KS = D.ksteps, SW = D.sweeps, M = D.metrics, SPEEDUP = new Set(D.speedup || ["ipc"]);
+const LET = (i) => String.fromCharCode(65 + i), SC = (i) => `var(--s${i % 16})`;
+const mdef = (k) => M.find((m) => m.key === k);
+const STORE = "switch-study-view";
+const taskOf = (name) => { const j = name.indexOf("@"); return j < 0 ? name : name.slice(0, j); };
+const cptOf = (name) => { const j = name.indexOf("@"); return j < 0 ? "" : "@" + name.slice(j + 1); };
+const byName = (a, b) => a.localeCompare(b, "en", { numeric: true });
+const NAMES = D.runs.map((r) => r.name).sort(byName);
+
+// ---- state -----------------------------------------------------------------
+let shown = new Set(SW.map((_, i) => i)), setKey = "noinfra", bef = 0, aft = 0, swb = true;
+let kx = Math.round(KS / 2), hmMetric = "ipc", hmSweep = 0, kMetric = "ipc", pcMetric = "ipc", pcSrc = "sw";
+let sideMode = "both", sideQ = "ratio", fk = Math.min(3, K), funiq = false, fkind = "all";
+let off = new Set(), pcSort = { k: "name", d: 1 }, open = {};
+try {
+  const s = JSON.parse(localStorage.getItem(STORE) || "{}");
+  if (D.sets.some((x) => x.key === s.setKey)) setKey = s.setKey;
+  const int = (v, lo, hi, d) => Number.isInteger(v) && v >= lo && v <= hi ? v : d;
+  bef = int(s.bef, 0, K, 0); aft = int(s.aft, 0, K, 0); kx = int(s.kx, 0, KS, kx);
+  if (typeof s.swb === "boolean") swb = s.swb;
+  if (mdef(s.hmMetric)) hmMetric = s.hmMetric;
+  if (mdef(s.kMetric)) kMetric = s.kMetric;
+  if (mdef(s.pcMetric)) pcMetric = s.pcMetric;
+  if (s.pcSrc === "k") pcSrc = "k";
+  if (["both", "after", "before"].includes(s.sideMode)) sideMode = s.sideMode;
+  if (s.sideQ === "value") sideQ = "value";
+  fk = int(s.fk, 1, K, fk); funiq = !!s.funiq;
+  if (["all", "thread", "process", "kernel"].includes(s.fkind)) fkind = s.fkind;
+  open = s.open || {};
+  const v = (s.views || {})[D.name] || {};
+  if (Array.isArray(v.off)) off = new Set(v.off.filter((n) => NAMES.includes(n)));
+  if (Array.isArray(v.shown)) shown = new Set([0, ...v.shown.filter((i) => i < SW.length)]);
+  hmSweep = int(v.hmSweep, 0, SW.length - 1, 0);
+} catch (e) {}
+if (!D.sets.some((x) => x.key === setKey)) setKey = D.sets[0].key;
+// Metrics shown in the tables and frame charts; the default selection.
+const DEFAULT_M = ["ipc", "td_frontend", "td_backend", "td_badspec", "l1i_mpki", "itlb_mpki", "btb_mispred_pki", "br_mpki",
+  "l1d_mpki", "l2_mpki", "amat_i", "amat_d", "l2_hit_i", "l2_hit_d", "res_mem_i", "res_mem_d"].filter((k) => mdef(k));
+let mOn = new Set(DEFAULT_M);
+try { const m = JSON.parse(localStorage.getItem(STORE) || "{}").metrics; if (Array.isArray(m)) mOn = new Set(m.filter((k) => mdef(k))); } catch (e) {}
+function save() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) || "{}");
+    const views = s.views || {};
+    views[D.name] = { off: [...off], shown: [...shown], hmSweep };
+    localStorage.setItem(STORE, JSON.stringify({ setKey, bef, aft, swb, kx, hmMetric, kMetric, pcMetric, pcSrc, sideMode, sideQ, fk, funiq, fkind, metrics: [...mOn], open, views }));
+  } catch (e) {}
+}
+const VIS = () => SW.map((_, i) => i).filter((i) => shown.has(i));
+const selected = () => D.runs.filter((r) => !off.has(r.name));
+
+// ---- values and aggregates -------------------------------------------------
+// Cell of the switch grid: (switch block dropped, blocks before, blocks
+// after); cell 0 leaves nothing out. Kernel step t drops the blocks over
+// t / KS kernel share; step KS leaves nothing out.
+const cellOf = (s, b, a) => (s * (K + 1) + b) * (K + 1) + a;
+const curCell = (src) => src === "sw" ? cellOf(swb ? 1 : 0, bef, aft) : kx;
+// {full, v, cov} of run r, sweep i, metric key at cell c of source src
+// ("sw" or "k"), or null.
+function point(r, i, key, src, c) {
+  const st = r.s[i] && r.s[i].sets[setKey];
+  if (!st) return null;
+  const arr = (src === "sw" ? st.grid : st.kern)[key];
+  if (!arr) return null;
+  return { full: arr[src === "sw" ? 0 : KS], v: arr[c], cov: (src === "sw" ? st.cov : st.kcov)[c] };
+}
+const mean = (xs) => xs.reduce((a, v) => a + v, 0) / xs.length;
+const gmean = (xs) => Math.exp(mean(xs.map(Math.log)));
+// Aggregate of metric key at cell c over the selected checkpoints. A shown
+// sweep in which the metric is zero or missing in every selected
+// checkpoint (no events: an L1D MPKI with a perfect L1D) is "none": shown
+// as 0 with no change, and it excludes no checkpoint. Over the other shown
+// sweeps, only the checkpoints that have the metric, full and kept, in
+// every one of them count, so they all average the same checkpoints. Per
+// sweep {full, kept, ratio, vsA, cov}: full and kept the geometric (IPC)
+// or arithmetic mean of the checkpoints' values, ratio the same mean of
+// their kept / full ratios, vsA of their full / A's full ratios (the
+// configuration's own effect), cov the mean share of instructions kept.
+// n: checkpoints used.
+function aggregate(key, src, c, runs = selected()) {
+  const vis = VIS(), geo = SPEEDUP.has(key);
+  const live = vis.filter((i) => runs.some((r) => { const p = point(r, i, key, src, c); return p && p.full; }));
+  const ok = (p) => p && p.full != null && p.v != null && isFinite(p.v) && (geo ? p.full > 0 && p.v > 0 : p.full !== 0);
+  const use = runs.filter((r) => live.every((i) => ok(point(r, i, key, src, c))));
+  const avg = geo ? gmean : mean, aLive = live.includes(0);
+  return {
+    n: use.length, N: runs.length,
+    per: SW.map((_, i) => {
+      if (!vis.includes(i)) return null;
+      if (!live.includes(i)) return { none: true };
+      if (!use.length) return null;
+      const ps = use.map((r) => point(r, i, key, src, c)), cv = ps.map((p) => p.cov).filter((v) => v != null);
+      const pa = aLive ? use.map((r) => point(r, 0, key, src, c)) : null;
+      return { full: avg(ps.map((p) => p.full)), kept: avg(ps.map((p) => p.v)), ratio: avg(ps.map((p) => p.v / p.full)),
+        vsA: pa ? avg(ps.map((p, j) => p.full / pa[j].full)) : null, cov: cv.length ? mean(cv) : null };
+    }),
+  };
+}
+
+// ---- formatting ------------------------------------------------------------
+const isPct = (m) => m && m.unit.startsWith("%");
+const sign = (v) => v > 0 ? "+" : "";
+function fmtNum(v) {
+  const a = Math.abs(v);
+  if (a >= 1000) return v.toLocaleString("en", { maximumFractionDigits: 0 });
+  return a >= 100 ? v.toFixed(0) : v.toPrecision(3);
+}
+function fmt(v, m) {
+  if (v == null || !isFinite(v)) return "N/A";
+  if (isPct(m)) return (v * 100).toPrecision(3) + "%";
+  return fmtNum(v);
+}
+const chg = (r) => r == null || !isFinite(r) ? "N/A" : Math.abs(r - 1) < 5e-5 ? "0.0%" : sign(r - 1) + ((r - 1) * 100).toFixed(Math.abs(r - 1) < 0.001 ? 2 : 1) + "%";
+const pct0 = (v) => v == null ? "N/A" : v > 0.9999 ? "100%" : (v * 100).toFixed(v < 0.995 && v >= 0.1 ? 0 : 1) + "%";
+const hex = (s) => { const h = s.trim().replace("#", ""); return [0, 2, 4].map((i) => parseInt(h.length === 3 ? h[i / 2].repeat(2) : h.slice(i, i + 2), 16)); };
+const mix = (a, b, t) => { const x = hex(a), y = hex(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join(""); };
+const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const onFill = (c) => { const [r, g, b] = hex(c); return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#13171b" : "#ffffff"; };
+const setDef = () => D.sets.find((x) => x.key === setKey);
+const blk = (n) => `${n} block${n === 1 ? "" : "s"}`;
+const metricOptions = () => [...new Set(M.map((m) => m.group))].map((g) => `<optgroup label="${esc(g)}">` +
+  M.filter((m) => m.group === g).map((m) => `<option value="${esc(m.key)}">${esc(m.label)}</option>`).join("") + "</optgroup>").join("");
+
+// ---- header, sweeps, slices, checkpoints -------------------------------------
+function median(xs) { const a = xs.filter((v) => v != null).sort((x, y) => x - y); return a.length ? (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2 : null; }
+function drawStrip() {
+  const rs = selected(), a = rs.map((r) => r.s[0]).filter(Boolean);
+  const bi = median(a.map((x) => x.blocks ? x.insts / x.blocks : null));
+  const items = [["Baseline (A)", esc(SW[0].label)], ["Checkpoints", `${rs.length} of ${D.runs.length} selected`],
+    ["Measured", esc(setDef().label)],
+    ["Switches in A", `${fmtNum(median(a.map((x) => x.switches / (x.insts / 1e6))))} per M insts (median)`],
+    ["Switch blocks in A", `${pct0(median(a.map((x) => x.blocks ? x.switch_blocks / x.blocks : null)))} of blocks (median)`]];
+  if (bi) items.push(["Block", `${fmtNum(bi / 1000)}K instructions`]);
+  $("strip").innerHTML = items.map(([k, v]) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+}
+function drawLegend() {
+  $("legend").innerHTML = SW.map((s, i) => `<button data-i="${i}" aria-pressed="${shown.has(i)}" ${i ? "" : "disabled"} title="${esc(s.dir)}"><span class="sw" style="background:${SC(i)}"></span><b>${LET(i)}</b>&nbsp;${esc(s.label)}</button>`).join("");
+  $("legend").hidden = SW.length < 2;
+}
+$("legend").onclick = (e) => { const b = e.target.closest("button[data-i]"); if (!b || b.disabled) return; const i = +b.dataset.i; shown.has(i) ? shown.delete(i) : shown.add(i); save(); drawLegend(); drawAll(); };
+function drawSets() {
+  const have = (k) => D.runs.filter((r) => r.s.some((x) => x && x.have.includes(k))).length;
+  const groups = [["", D.sets.filter((x) => !x.key.startsWith("prog:") && !["harness", "tools", "git", "infra", "other"].includes(x.key))],
+    ["Slice category", D.sets.filter((x) => ["harness", "tools", "git", "infra", "other"].includes(x.key))],
+    ["Tool program", D.sets.filter((x) => x.key.startsWith("prog:"))]];
+  $("set").innerHTML = groups.map(([g, xs]) => { const o = xs.map((x) => `<option value="${esc(x.key)}">${esc(x.label)} (${have(x.key)})</option>`).join(""); return g ? (xs.length ? `<optgroup label="${g}">${o}</optgroup>` : "") : o; }).join("");
+  $("set").value = setKey;
+  $("set-desc").textContent = `${setDef().desc}; in brackets, the checkpoints with at least 1M of its instructions.`;
+}
+$("set").onchange = (e) => { setKey = e.target.value; save(); drawSets(); drawAll(); };
+function drawChecks() {
+  const q = $("ck-find").value.trim().toLowerCase(), tasks = new Map();
+  for (const n of NAMES) { const t = taskOf(n); if (!tasks.has(t)) tasks.set(t, []); tasks.get(t).push(n); }
+  $("ck-list").innerHTML = [...tasks].map(([t, ns]) => {
+    const on = ns.filter((n) => !off.has(n)).length, hit = !q || t.toLowerCase().includes(q) || ns.some((n) => n.toLowerCase().includes(q));
+    const multi = ns.length > 1 || ns[0] !== t;
+    return `<span class="task${multi ? " multi" : ""}${hit ? "" : " dim"}"><label><input type="checkbox" data-task="${esc(t)}" ${on === ns.length ? "checked" : ""} ${on && on < ns.length ? 'data-mixed="1"' : ""}> ${esc(t)}</label>` +
+      (multi ? ns.map((n) => `<label class="cpt"><input type="checkbox" data-name="${esc(n)}" ${off.has(n) ? "" : "checked"}>${esc(cptOf(n) || n)}</label>`).join("") : "") + "</span>";
+  }).join("");
+  $("ck-list").querySelectorAll("input[data-mixed]").forEach((x) => (x.indeterminate = true));
+  $("ck-sum").textContent = `Checkpoints · ${NAMES.length - off.size} of ${NAMES.length} selected`;
+}
+$("ck-list").onchange = (e) => {
+  const x = e.target;
+  if (x.dataset.task != null) NAMES.filter((n) => taskOf(n) === x.dataset.task).forEach((n) => x.checked ? off.delete(n) : off.add(n));
+  else if (x.dataset.name != null) x.checked ? off.delete(x.dataset.name) : off.add(x.dataset.name);
+  save(); drawChecks(); drawAll();
+};
+const matchQ = (n) => { const q = $("ck-find").value.trim().toLowerCase(); return !q || n.toLowerCase().includes(q); };
+$("ck-find").oninput = () => drawChecks();
+$("ck-all").onclick = () => { off.clear(); save(); drawChecks(); drawAll(); };
+$("ck-none").onclick = () => { off = new Set(NAMES); save(); drawChecks(); drawAll(); };
+$("ck-match").onclick = () => { off = new Set(NAMES.filter((n) => !matchQ(n) && !matchQ(taskOf(n)))); save(); drawChecks(); drawAll(); };
+
+// ---- metric tables -----------------------------------------------------------
+// Every metric at cell c of src: per shown sweep the full value, its change
+// against A's full value (sweeps after A), the kept value and the change
+// against the full value; then coverage and the checkpoints used.
+function metricTable(id, src, c) {
+  const vis = VIS(), w = (i) => i ? 4 : 3;
+  const head = `<thead><tr><th rowspan="2">Metric</th>${vis.map((i) => `<th colspan="${w(i)}" class="sw0"><span class="sw" style="background:${SC(i)}"></span>${LET(i)} ${esc(SW[i].label)}</th>`).join("")}<th rowspan="2">Checkpoints</th></tr>` +
+    `<tr>${vis.map((i) => `<th class="sw0">Full</th>${i ? `<th title="the full window against A's: this configuration's own effect">vs A</th>` : ""}<th>Kept</th><th title="kept against full">Change</th>`).join("")}</tr></thead>`;
+  const span = 2 + vis.reduce((a, i) => a + w(i), 0);
+  let body = "", grp = null;
+  const cov = aggregate("ipc", src, c);
+  for (const m of M.filter((m) => mOn.has(m.key))) {
+    if (m.group !== grp) { grp = m.group; body += `<tr class="foot"><td colspan="${span}">${esc(grp)}</td></tr>`; }
+    const g = aggregate(m.key, src, c);
+    body += `<tr title="${esc(m.desc)}"><td>${esc(m.label)} <span class="x">${esc(m.unit)}</span></td>` +
+      vis.map((i) => {
+        const p = g.per[i], va = i ? `<td>${p && !p.none ? chg(p.vsA) : "—"}</td>` : "";
+        if (p && p.none) return `<td class="first" title="no events in this configuration">0</td>${va}<td>0</td><td>—</td>`;
+        return `<td class="first">${p ? fmt(p.full, m) : "N/A"}</td>${va}<td>${p ? fmt(p.kept, m) : "N/A"}</td><td><b>${p ? chg(p.ratio) : "N/A"}</b></td>`;
+      }).join("") + `<td>${g.n} of ${g.N}</td></tr>`;
+  }
+  if (cov) body += `<tr class="foot"><td>Coverage <span class="x">insts kept</span></td>` + vis.map((i) => `<td class="first"></td>${i ? "<td></td>" : ""}<td></td><td>${cov.per[i] && !cov.per[i].none ? pct0(cov.per[i].cov) : "N/A"}</td>`).join("") + `<td>${cov.n} of ${cov.N}</td></tr>`;
+  $(id).innerHTML = head + `<tbody>${body}</tbody>`;
+}
+// A line chart over x = 0..xmax: series [{i, pts: [{x, y}]}] coloured by
+// sweep, the y axis through ref, a dashed marker at x = mark.
+function lineChart(title, xmax, xlab, xfmt, series, fmtv, ref, mark) {
+  const W = 520, H = 220, L = 56, R = 10, T = 10, B = 30;
+  const ys = series.flatMap((s) => s.pts.map((p) => p.y)).filter((v) => v != null && isFinite(v));
+  let lo = Math.min(ref ?? Infinity, ...ys), hi = Math.max(ref ?? -Infinity, ...ys);
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (hi === lo) hi = lo + 1e-3;
+  const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+  const x = (t) => L + (W - L - R) * t / xmax, y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">`;
+  for (let q = 0; q <= 4; q++) { const v = lo + (hi - lo) * q / 4; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 5}" y="${y(v) + 3.5}" text-anchor="end">${esc(fmtv(v))}</text>`; }
+  const step = xmax <= 10 ? 1 : xmax % 4 === 0 ? 4 : xmax / 5;
+  for (let t = 0; t <= xmax; t += step) s += `<text x="${x(t)}" y="${H - 12}" text-anchor="middle">${xfmt(t)}</text>`;
+  s += `<text x="${(L + W - R) / 2}" y="${H - 1}" text-anchor="middle">${esc(xlab)}</text>`;
+  if (mark != null) s += `<line x1="${x(mark)}" x2="${x(mark)}" y1="${T}" y2="${H - B}" stroke="var(--ink-3)" stroke-dasharray="3 3"/>`;
+  for (const se of series) {
+    const pts = se.pts.filter((p) => p.y != null && isFinite(p.y));
+    s += `<polyline fill="none" stroke="${SC(se.i)}" stroke-width="2" points="${pts.map((p) => `${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join(" ")}"/>`;
+    s += pts.map((p) => `<circle cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="3" fill="${SC(se.i)}"><title>${LET(se.i)} ${esc(SW[se.i].label)}, ${xfmt(p.x)}: ${fmtv(p.y)}</title></circle>`).join("");
+  }
+  return `<div class="panel"><div class="t">${esc(title)}</div>${s}</svg></div>`;
+}
+
+// ---- around switches ---------------------------------------------------------
+function drawSwitch() {
+  $("bef").value = bef; $("aft").value = aft; $("swb").checked = swb;
+  $("bef").max = $("aft").max = K;
+  const what = [bef ? `the ${blk(bef)} before every switch block` : "", aft ? `the ${blk(aft)} after it` : "", swb ? "the switch block itself" : ""].filter(Boolean);
+  $("sw-hint").textContent = (what.length ? `Leaves out ${what.join(", ")}.` : "Leaves nothing out.") +
+    ` A switch block holds at least one context switch of any kind, whoever runs; blocks before the first switch of a window count as far from one. With the switch block dropped, before = after = k − 1 is the comparison page's edge setting k. Up to ${K} blocks each side.`;
+  metricTable("sw-tbl", "sw", curCell("sw"));
+  drawHeat();
+}
+function drawHeat() {
+  const m = mdef(hmMetric), i = shown.has(hmSweep) ? hmSweep : 0;
+  $("hm-hint").textContent = `${m.label}: change against the full window in ${LET(i)} ${SW[i].label}, ${swb ? "the switch block dropped" : "the switch block kept"}, at every number of blocks before (rows) and after (columns); under it, the share of instructions kept. Blue is an increase, orange a decrease. Click a cell to pick it.`;
+  const vals = [];
+  for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) {
+    const g = aggregate(hmMetric, "sw", cellOf(swb ? 1 : 0, b, a), selected().filter((r) => r.s[i])), p = g.per[i];
+    vals.push({ b, a, r: p && !p.none ? p.ratio : null, cov: p && !p.none ? p.cov : null, n: g.n });
+  }
+  const span = Math.max(1e-6, ...vals.filter((v) => v.r != null).map((v) => Math.abs(v.r - 1)));
+  const up = cssVar("--s0"), dn = cssVar("--s1"), bg = cssVar("--panel");
+  let s = `<table class="hm"><thead><tr><th>before ↓ after →</th>${[...Array(K + 1).keys()].map((a) => `<th>${a}</th>`).join("")}</tr></thead><tbody>`;
+  for (let b = 0; b <= K; b++) {
+    s += `<tr><th>${b}</th>`;
+    for (let a = 0; a <= K; a++) {
+      const v = vals[b * (K + 1) + a], cur = b === bef && a === aft ? " cur" : "";
+      if (v.r == null) { s += `<td class="c na${cur}" data-b="${b}" data-a="${a}">N/A</td>`; continue; }
+      const col = mix(bg, v.r >= 1 ? up : dn, Math.min(1, Math.abs(v.r - 1) / span) * 0.85);
+      s += `<td class="c${cur}" data-b="${b}" data-a="${a}" style="background:${col};color:${onFill(col)}" title="before ${b}, after ${a}: ${chg(v.r)}, ${pct0(v.cov)} of instructions kept, ${v.n} checkpoints">${chg(v.r)}<small>${pct0(v.cov)}</small></td>`;
+    }
+    s += "</tr>";
+  }
+  $("hm").innerHTML = s + "</tbody></table>";
+  drawSide();
+}
+// The grid's metric against the number of blocks removed (0..K), on both
+// sides equally, after only or before only, one line per shown sweep: the
+// change against the full window or the value over the kept blocks; and
+// the share of instructions kept.
+function drawSide() {
+  document.querySelectorAll("#side-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === sideMode));
+  document.querySelectorAll("#side-q button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === sideQ));
+  const m = mdef(hmMetric), vis = VIS(), s1 = swb ? 1 : 0;
+  const at = (n) => sideMode === "both" ? cellOf(s1, n, n) : sideMode === "after" ? cellOf(s1, 0, n) : cellOf(s1, n, 0);
+  const agg = [...Array(K + 1).keys()].map((n) => aggregate(hmMetric, "sw", at(n)));
+  const ser = (f) => vis.map((i) => ({ i, pts: agg.map((g, n) => { const p = g.per[i]; return { x: n, y: p && !p.none ? f(p) : null }; }) }));
+  const side = sideMode === "both" ? "blocks removed before and after each switch block" : `blocks removed ${sideMode} each switch block`;
+  const mark = sideMode === "both" ? (bef === aft ? bef : null) : sideMode === "after" ? (bef ? null : aft) : (aft ? null : bef);
+  $("side-hint").textContent = `${m.label} at 0 to ${K} ${side}, ${swb ? "the switch block dropped too (so 0 drops the switch block alone)" : "the switch block kept"}, one line per shown sweep, over the same checkpoints as the table. ${sideQ === "ratio" ? "Change against each sweep's own full window." : `The ${SPEEDUP.has(hmMetric) ? "geometric" : "arithmetic"} mean of the checkpoints' values over the kept blocks.`} The dashed line marks the setting chosen above when it lies on this line.`;
+  $("side-charts").innerHTML =
+    (sideQ === "ratio" ? lineChart(`${m.label}: change against the full window`, K, side, String, ser((p) => p.ratio), chg, 1, mark)
+      : lineChart(`${m.label} (${m.unit})`, K, side, String, ser((p) => p.kept), (v) => fmt(v, m), null, mark)) +
+    lineChart("Share of instructions kept", K, side, String, ser((p) => p.cov), pct0, 1, mark);
+}
+$("side-mode").onclick = (e) => { const b = e.target.closest("button"); if (b) { sideMode = b.dataset.v; save(); drawSide(); } };
+$("side-q").onclick = (e) => { const b = e.target.closest("button"); if (b) { sideQ = b.dataset.v; save(); drawSide(); } };
+$("hm").onclick = (e) => { const c = e.target.closest("td[data-b]"); if (c) { bef = +c.dataset.b; aft = +c.dataset.a; save(); drawSwitch(); drawPc(); } };
+const clampK = (v) => Math.max(0, Math.min(K, Math.round(+v) || 0));
+$("bef").onchange = (e) => { bef = clampK(e.target.value); save(); drawSwitch(); drawPc(); };
+$("aft").onchange = (e) => { aft = clampK(e.target.value); save(); drawSwitch(); drawPc(); };
+$("swb").onchange = (e) => { swb = e.target.checked; save(); drawSwitch(); drawPc(); };
+$("hm-metric").onchange = (e) => { hmMetric = e.target.value; save(); drawHeat(); };
+$("hm-sweep").onchange = (e) => { hmSweep = +e.target.value; save(); drawHeat(); };
+
+// ---- kernel-heavy blocks -----------------------------------------------------
+const kPct = (t) => Math.round(t * 100 / KS) + "%";
+function drawKernel() {
+  $("kx").max = KS; $("kx").value = kx; $("kx-v").textContent = kPct(kx);
+  $("k-hint").textContent = `Leaves out every stats block in which more than ${kPct(kx)} of the committed instructions ran in kernel mode (the block whole, whichever slices are measured); at 100% nothing is left out. Only those blocks, none around them.`;
+  metricTable("k-tbl", "k", kx);
+  const m = mdef(kMetric), vis = VIS();
+  const agg = [...Array(KS + 1).keys()].map((t) => aggregate(kMetric, "k", t));
+  const ser = (f) => vis.map((i) => ({ i, pts: agg.map((g, t) => { const p = g.per[i]; return { x: t, y: p && !p.none ? f(p) : null }; }) }));
+  $("k-charts").innerHTML =
+    lineChart(`${m.label}: change against the full window`, KS, "kernel share above which a block is left out", kPct, ser((p) => p.ratio), chg, 1, kx) +
+    lineChart("Share of instructions kept", KS, "kernel share above which a block is left out", kPct, ser((p) => p.cov), pct0, 1, kx);
+}
+$("kx").oninput = (e) => { kx = +e.target.value; save(); drawKernel(); drawPc(); };
+$("k-metric").onchange = (e) => { kMetric = e.target.value; save(); drawKernel(); };
+
+// ---- per checkpoint ----------------------------------------------------------
+function drawPc() {
+  if (!$("hr-pc").open) return;
+  document.querySelectorAll("#pc-src button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.src === pcSrc));
+  const m = mdef(pcMetric), c = curCell(pcSrc), vis = VIS();
+  $("pc-hint").textContent = `${m.label} per selected checkpoint, ${pcSrc === "sw" ? `${bef} before, ${aft} after, switch block ${swb ? "dropped" : "kept"}` : `blocks over ${kPct(kx)} kernel share left out`} (the settings above): the full value, the value over the kept blocks, the change and the share of instructions kept. Click a header to sort.`;
+  const cols = [{ k: "name", l: "Checkpoint" }].concat(vis.flatMap((i) => [
+    { k: `f${i}`, l: `${LET(i)} full`, i, f: (p) => p.full, s: (v) => fmt(v, m) },
+    { k: `v${i}`, l: `${LET(i)} kept`, i, f: (p) => p.v, s: (v) => fmt(v, m) },
+    { k: `r${i}`, l: `${LET(i)} change`, i, f: (p) => p.full ? p.v / p.full : null, s: chg },
+    { k: `c${i}`, l: `${LET(i)} coverage`, i, f: (p) => p.cov, s: pct0 }]));
+  const val = (r, col) => { if (col.i == null) return r.name; const p = point(r, col.i, pcMetric, pcSrc, c); return p && p.v != null ? col.f(p) : null; };
+  const sc = cols.find((x) => x.k === pcSort.k) || cols[0];
+  const rows = selected().slice().sort((a, b) => {
+    const x = val(a, sc), y = val(b, sc);
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "string" ? byName(x, y) : x - y) * pcSort.d;
+  });
+  $("pc-tbl").innerHTML = `<thead><tr>${cols.map((x) => `<th tabindex="0" data-k="${x.k}">${esc(x.l)}${sc.k === x.k ? (pcSort.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map((r) => `<tr>${cols.map((x) => { const v = val(r, x); return `<td>${x.i == null ? esc(v) : v == null ? "N/A" : x.s(v)}</td>`; }).join("")}</tr>`).join("") + "</tbody>";
+}
+$("pc-tbl").onclick = (e) => { const th = e.target.closest("th"); if (!th) return; const k = th.dataset.k; pcSort = { k, d: pcSort.k === k ? -pcSort.d : k === "name" ? 1 : -1 }; drawPc(); };
+$("pc-tbl").onkeydown = (e) => { if (e.key === "Enter" && e.target.matches("th")) e.target.click(); };
+$("pc-src").onclick = (e) => { const b = e.target.closest("button"); if (b) { pcSrc = b.dataset.src; save(); drawPc(); } };
+$("pc-metric").onchange = (e) => { pcMetric = e.target.value; save(); drawPc(); };
+
+// ---- frames ------------------------------------------------------------------
+// The frame of run r in sweep i at the current kind, k and uniqueness:
+// {n: frames, c: {metric: ratios at offsets -k..k}}, or null.
+function frameOf(r, i) {
+  const st = r.s[i] && r.s[i].sets[setKey], f = st && st.frames && st.frames[fkind];
+  if (!f) return null;
+  if (funiq) return f.u[fk - 1] || null;
+  return { n: f.n, c: Object.fromEntries(Object.entries(f.c).map(([m, v]) => [m, v.slice(K - fk, K + fk + 1)])) };
+}
+// Per shown sweep, the curve of metric key over the selected checkpoints:
+// at each offset the mean (geometric for IPC) of the checkpoints' frame
+// means, over the checkpoints that have it in every shown sweep with
+// values; a sweep without any value for the metric (no events) is left
+// out and narrows nothing. {per: [[y at offset]...], n: [checkpoints at
+// offset]}.
+function frameCurve(key) {
+  const vis = VIS(), runs = selected(), geo = SPEEDUP.has(key), avg = geo ? gmean : mean;
+  const row = (r, i) => { const f = frameOf(r, i); return f && f.c[key]; };
+  const live = vis.filter((i) => runs.some((r) => { const v = row(r, i); return v && v.some((x) => x != null); }));
+  const per = SW.map(() => null), n = [];
+  for (const i of live) per[i] = [];
+  for (let j = 0; j <= 2 * fk; j++) {
+    const use = runs.filter((r) => live.every((i) => { const v = row(r, i); return v && v[j] != null && (!geo || v[j] > 0); }));
+    n.push(use.length);
+    for (const i of live) per[i].push(use.length ? avg(use.map((r) => row(r, i)[j])) : null);
+  }
+  return { per, n };
+}
+function drawFrames() {
+  if (!$("fr").open) return;
+  $("fk").max = K; $("fk").value = fk; $("funiq").checked = funiq;
+  document.querySelectorAll("#fkind button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === fkind));
+  const vis = VIS(), kindTxt = { all: "every switch block", thread: "switch blocks holding a thread switch", process: "switch blocks holding a process switch", kernel: "switch blocks holding a kernel-thread switch" }[fkind];
+  $("fr-hint").textContent = `Frames of ${blk(fk)} each side of ${kindTxt}` + (funiq ? `, unique only: no other switch block within the ${blk(fk)} on either side (block 0 may hold several switches).` : `; frames may overlap, and a frame's other blocks may hold switches too. Frames within ${K} blocks of a window's ends are left out at every k.`) +
+    ` A block holding a kernel thread's switch into another process counts as both kernel-thread and process.`;
+  // frame counts per shown sweep over the selected checkpoints
+  const rows = vis.map((i) => {
+    const ns = selected().map((r) => { const f = frameOf(r, i); return f ? f.n : 0; });
+    return `<tr><td><span class="sw" style="background:${SC(i)}"></span>${LET(i)} ${esc(SW[i].label)}</td><td>${ns.reduce((a, v) => a + v, 0).toLocaleString("en")}</td><td>${ns.filter((v) => v > 0).length} of ${ns.length}</td><td>${fmtNum(median(ns) || 0)}</td></tr>`;
+  }).join("");
+  $("fr-tbl").innerHTML = `<thead><tr><th>Sweep</th><th>Frames</th><th>Checkpoints with frames</th><th>Frames per checkpoint (median)</th></tr></thead><tbody>${rows}</tbody>`;
+  const xf = (t) => String(t - fk);
+  const shownM = M.filter((m) => mOn.has(m.key));
+  if (!shownM.length) { $("fr-charts").innerHTML = `<div class="hint">No metric selected (Metrics, at the top).</div>`; return; }
+  $("fr-charts").innerHTML = shownM.map((m) => {
+    const c = frameCurve(m.key), nmin = Math.min(...c.n);
+    const series = vis.filter((i) => c.per[i]).map((i) => ({ i, pts: c.per[i].map((y, t) => ({ x: t, y })) }));
+    const none = vis.filter((i) => !c.per[i]).map((i) => LET(i));
+    return lineChart(`${m.label}, relative to block 0${none.length ? ` (no events in ${none.join(", ")})` : ""} · ${nmin} checkpoints`, 2 * fk, "block, relative to the switch block", xf, series, (v) => v.toFixed(2) + "×", 1, fk);
+  }).join("");
+}
+$("fk").onchange = (e) => { fk = Math.max(1, Math.min(K, Math.round(+e.target.value) || 1)); save(); drawFrames(); };
+$("funiq").onchange = (e) => { funiq = e.target.checked; save(); drawFrames(); };
+$("fkind").onclick = (e) => { const b = e.target.closest("button"); if (b) { fkind = b.dataset.v; save(); drawFrames(); } };
+
+// ---- metric picker -------------------------------------------------------------
+function drawMetricPicker() {
+  const groups = [...new Set(M.map((m) => m.group))];
+  $("mt-list").innerHTML = groups.map((g) => {
+    const ms = M.filter((m) => m.group === g), on = ms.filter((m) => mOn.has(m.key)).length;
+    return `<span class="task multi"><label><input type="checkbox" data-grp="${esc(g)}" ${on === ms.length ? "checked" : ""} ${on && on < ms.length ? 'data-mixed="1"' : ""}> <b>${esc(g)}</b></label>` +
+      ms.map((m) => `<label class="cpt" title="${esc(m.desc)}"><input type="checkbox" data-m="${esc(m.key)}" ${mOn.has(m.key) ? "checked" : ""}>${esc(m.label)}</label>`).join("") + "</span>";
+  }).join("");
+  $("mt-list").querySelectorAll("input[data-mixed]").forEach((x) => (x.indeterminate = true));
+  $("mt-sum").textContent = `Metrics · ${mOn.size} of ${M.length} shown`;
+}
+function metricsChanged() { save(); drawMetricPicker(); if (ready()) { drawSwitch(); drawKernel(); drawFrames(); } }
+$("mt-list").onchange = (e) => {
+  const x = e.target;
+  if (x.dataset.grp != null) M.filter((m) => m.group === x.dataset.grp).forEach((m) => x.checked ? mOn.add(m.key) : mOn.delete(m.key));
+  else if (x.dataset.m != null) x.checked ? mOn.add(x.dataset.m) : mOn.delete(x.dataset.m);
+  metricsChanged();
+};
+$("mt-default").onclick = () => { mOn = new Set(DEFAULT_M); metricsChanged(); };
+$("mt-all").onclick = () => { mOn = new Set(M.map((m) => m.key)); metricsChanged(); };
+$("mt-none").onclick = () => { mOn = new Set(); metricsChanged(); };
+
+// ---- setup -------------------------------------------------------------------
+function drawAll() {
+  drawStrip();
+  if (!ready()) { $("loading").hidden = false; $("loading").textContent = "Loading the data of the shown sweeps…"; return; }
+  if ($("loading").textContent.startsWith("Loading")) $("loading").hidden = true;
+  $("hm-sweep").innerHTML = VIS().map((i) => `<option value="${i}">${LET(i)} ${esc(SW[i].label)}</option>`).join("");
+  if (!shown.has(hmSweep)) hmSweep = 0;
+  $("hm-sweep").value = hmSweep;
+  drawSwitch(); drawKernel(); drawPc(); drawFrames();
+}
+$("sub").textContent = D.name;
+for (const id of ["hm-metric", "k-metric", "pc-metric"]) $(id).innerHTML = metricOptions();
+$("hm-metric").value = hmMetric; $("k-metric").value = kMetric; $("pc-metric").value = pcMetric;
+for (const id of ["ck-sec", "mt-sec", "hr", "hr-sw", "hr-k", "hr-pc", "fr"]) {
+  if (id in open) $(id).open = !!open[id];
+  $(id).addEventListener("toggle", () => { open[id] = $(id).open; save(); if (id === "hr-pc") drawPc(); if (id === "fr") drawFrames(); });
+}
+const notes = D.runs.filter((r) => r.s.some((x) => !x)).map((r) => r.name);
+if (notes.length) { $("notes").hidden = false; $("notes").textContent = `Not in every sweep: ${notes.join(", ")}.`; }
+drawLegend(); drawSets(); drawChecks(); drawMetricPicker(); drawAll();
+</script>
