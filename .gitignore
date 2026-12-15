@@ -43,3 +43,9 @@ typings
 
 # Obsidian per-user workspace state (the vault is docs/)
 /docs/.obsidian/workspace*.json
+
+# Project Python environment (e.g. the cluster clone's build venv)
+.venv/
+
+# Cluster sweep settings, one per clone (see cluster_scripts/cluster.conf.example)
+/cluster_scripts/cluster.conf

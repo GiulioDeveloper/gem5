@@ -1,7 +1,7 @@
 ---
 type: meta
 status: current
-updated: 2026-12-11
+updated: 2026-12-15
 ---
 
 # Index
@@ -47,6 +47,7 @@ Human-facing outputs: [[publish]].
 - [[btb-miss-trace]]: `--btb-miss-trace`, one record per committed taken branch the BTB missed (commit tick, BTB history: cold/evicted, evictor); `btb_miss_origin.py` matches it to the PC trace and classes each miss by where the branch was taken before
 - [[long-runs]]: multi-billion-instruction runs: launch, compaction, stall split, checks, multi-config and per-process analysis
 - [[run-output-compression]]: `COMPRESS_STATS` (stats table) and `PC_TRACE` (compact PC trace) for every launcher and sweep
+- [[slurm-cluster]]: running sweeps on the SAFARI Slurm cluster (`kratos`): account, v26-upgraded checkpoint mirrors, partition limits, the gem5 build (system Python, clean job environment), and `cluster_scripts/` (one job per checkpoint on node-local disk, memory sized from a cluster-only measurements file, one 12 h time limit, stats compressed by default); memory pilot done, first full sweep launched 2026-12-12
 
 ## Experiments
 
@@ -71,6 +72,9 @@ Human-facing outputs: [[publish]].
 - [[2026-12-09-v26-merge-check]]: perfect-cache and front-end flags after the gem5 v26 merge, one 10M gin-2121 window against the old sweeps: flag effects and summaries unchanged where the guest schedule matches; BTB duplicate fix −14 to −17% BTB-miss mispredicts; IPC +5–8%; checkpoints need upgrading and `QEMU_Virt` a PCI port
 - [[2026-12-11-neoverse-v2-v26-resync]]: the Neoverse V2 config resynced with gem5 v26's stock model (FU latencies, ITTAGE, `LeastLoaded` IQ, 16 L1 MSHRs) plus our changes; one 10M gin-2121 window: IPC +2–5% where the schedule matches, flag effects unchanged, fewer machine clears, more memory-bound
 - [[2026-12-11-load-to-use-latency]]: pointer-chase microbenchmark, SE mode: L1D load-to-use = `MemRead` + L1D hit for integer and FP loads; `FloatMemRead` is unused on Arm. Recalibrated to 1 + 3 = 4 cycles (the real V2): SPEC IPC +7% geomean; forwarding now 1 cycle; comparison with an i9-14900
+- [[2026-12-13-cluster-baseline-vs-fe8-l1i1]]: first full cluster sweep (all 322 checkpoints, new defaults) against the local fe8-l1i1 baseline on the 53 shared checkpoints: IPC +26% geomean in both suites, memory-order violations −45%; several changes combined (v26, load-to-use, warm-up), not separated
+- [[2026-12-13-cluster-limit-studies]]: five cluster sweeps against the cluster baseline (infinite BTB+TLB, perfect L1I, L1I+TLB, L2, L1D), all 322 checkpoints; all done 2026-12-14; IPC geomean on equal windows: agentic ×1.08 (inf. BTB+TLB) to ×1.53 (perfect L2), SPEC ×1.01 to ×1.45 (perfect L1D)
+- [[2026-12-14-cluster-btb-trace]]: all 132 agentic checkpoints on the cluster baseline with the PC trace and the BTB miss trace (`20261214-1807-btbtrace`); tracing tested on the cluster first (no perturbation, no visible slowdown); 130 of 132 done, IPC equal to the baseline, miss-origin join on every complete run; BTB results not read
 - [[2026-12-03-switch-state-retention]]: *(design)* would saving a thread's front-end state (L1I, BTB, predictor, RAS, iTLB) at switch-out and restoring it at switch-in pay? Three gated phases (offline model on the PC traces, gem5 oracle, realistic mechanism); first look: 97% of OpenCode switch-ins are returning threads, median slice 22K instructions after 73K away; private-vs-shared LRU is the wrong counterfactual; rubocop: 90–97% of the code a returning OpenCode thread runs it ran before, but mostly in older slices, not the previous one (`switch_footprint.py`); all 27 tasks: OpenCode's first 16K instructions after switch-in take 36% of their user code from the previous slice, 83% from the last 8, 4% new; BTB misses over the suite: 88% on branches taken before, mostly last taken in older slices, 63% beyond a 12K LRU's reach, few right after switch-in; OpenCode's last 4 slices hold 5.8K distinct taken branches for at most 37% of its misses
 - [[2026-11-12-spec-400m-sweeps]]: SPEC counterparts of the 16 agentic limit-study and front-end configurations at 400M (stamp 20261112-1720, 6 of 16 done): perfect L1D SPEC +47% vs agentic +43%; perfect L2 +37% vs +48%; perfect L1I and TLB still agentic-only; memory-bound underestimates both
 - [[2026-11-13-no-prefetch-cache-hierarchy]]: every cache prefetcher off (`--disable-prefetch`, decoupled front end kept) at width 8 with a 1-cycle L1I, agentic 1B + SPEC 400M (stamp 20261113-1805): IPC −22% SPEC, −18% agentic; where instruction and data accesses are served from and AMAT by level (in flight is the largest data part); L1D blocked up to 82% of cycles (ocio); first reading only

@@ -1,7 +1,7 @@
 ---
 type: howto
 status: current
-updated: 2026-12-09
+updated: 2026-12-14
 sources:
   - src/cpu/o3/probe/btb_miss_trace.cc
   - src/cpu/pred/bpred_unit.cc
@@ -250,6 +250,15 @@ The 27 agentic tasks of the traced fe8-l1i1 baseline, 1B instructions each:
 are on branches taken before, and 63% of those are beyond a 12K LRU's reach.
 Results: [[2026-12-03-switch-state-retention#BTB misses across the 27
 agentic tasks (2026-12-08)]].
+
+## On the cluster (2026-12-14)
+
+The trace and the join work on the cluster ([[slurm-cluster]]):
+`PC_TRACE=1 EXTRA=--btb-miss-trace` with `submit_sweep.sh`. The cluster
+run job does not run the join, so it runs afterwards as its own jobs, with
+`--vmlinux` naming the cluster's kernel: the default is the local
+checkpoint path, where `nm` fails. All 132 agentic checkpoints of the
+cluster baseline: [[2026-12-14-cluster-btb-trace]].
 
 ## The interactive page
 

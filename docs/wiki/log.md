@@ -1565,6 +1565,38 @@ on the merged build, with the same KASLR slide, task snapshot and switch
 order as the 2026-11-18 sweep. Added to [[2026-12-09-v26-merge-check]]
 and [[checkpoints]].
 
+## [2026-12-10] ingest | Slurm cluster setup
+User's request: scripts to run workloads on the SAFARI Slurm cluster.
+Created `cluster_scripts/` with a README summarizing the cluster guide
+(general rules only; the user asked to keep it free of our setup). New
+[[slurm-cluster]] (draft): account `rahbera`, the checkpoint copy at
+`/mnt/galactica/rahbera/tracezoo/gem5` (same 53 as here), partition
+limits from `sinfo` (`cpu_part` also stops at 1 day, unlike the guide:
+conflict noted), and the planned storage design decided with the user:
+each job runs in `/mnt/local/rahbera/giulio/<job id>` and copies its run
+to `/mnt/galactica` when it ends. [[checkpoints]] and [[index]] updated.
+
+## [2026-12-10] ingest | Cluster build script
+Added `cluster_scripts/build.sh`: submits a Slurm job that builds gem5 in
+the clone it belongs to (tested with a stand-in `sbatch` only; the first
+real build is pending). [[slurm-cluster]] gained a "Building gem5"
+section; `cluster_scripts/README.md` a scripts table.
+
+## [2026-12-10] ingest | gem5 built on the Slurm cluster
+`build/ARM/gem5.opt` built in a job on `kratos18` (gfdev b5861f3a42),
+against the system Python 3.14 after a first attempt picked up the
+account's conda Python through the inherited environment. Recipe and
+the reason for the clean job environment added to [[slurm-cluster]];
+[[index]] updated. No simulation run yet.
+
+## [2026-12-10] ingest | v26-upgraded checkpoint mirror on the cluster
+User's request: patch the cluster checkpoints in a separate folder,
+`rpoint_ckpts_v26_patched`, leaving the shared `tracezoo` store as it is.
+New `util/cpt-upgrade-shadow.sh` (symlink mirror, `m5.cpt` copied and
+upgraded); all 233 checkpoints upgraded, originals untouched. Documented
+in [[checkpoints]] and [[slurm-cluster]]. SPEC not mirrored yet; no
+restore on the cluster yet.
+
 ## [2026-12-11] ingest | Neoverse V2 model resynced with gem5 v26
 User's request: replace our pre-v26 copy of the Neoverse V2 model with
 upstream's v26 model plus our changes. Three-way merge of upstream's
@@ -1575,6 +1607,20 @@ LRU L1s, BOP in the L2, the L3, the limit-study BTB/TLB and the
 removed. New [[2026-12-11-neoverse-v2-v26-resync]] (14 configs on one
 10M window, 4 SPEC restores); [[neoverse-v2]] and [[index]] updated.
 
+## [2026-12-11] ingest | Cluster sweep scripts
+User's request: scripts to run sweeps on the cluster, reusable by others
+(`RUN_USER` instead of a name), independent of the local sweep scripts.
+Decided with the user: every checkpoint by default (`CPTS=all`, a run is
+`<name>@<cpt>`), no concurrency cap, memory sized from a cluster-only
+measurements file kept untracked in the user's folder (32 GB when
+unmeasured), SPEC checkpoints weighted equally when combined (no SimPoint
+weights exist for them; combining deferred). Wrote `submit_sweep.sh`,
+`run_one.sbatch`, `summarize.sbatch`, `update_mem_peaks.py`, `lib.sh`,
+`cluster.conf.example`; tested locally (one-offs on [[slurm-cluster]]).
+Built the SPEC v26 mirror `fs_ckpts_v26_patched` (190 checkpoints).
+[[slurm-cluster]], [[sweeps]] and [[index]] updated. Not yet run on the
+cluster.
+
 ## [2026-12-11] ingest | Load-to-use latency measured
 User's request: measure the L1D load-to-use latency for several `MemRead`
 and `FloatMemRead` values. New [[2026-12-11-load-to-use-latency]]: SE
@@ -1584,6 +1630,12 @@ Notes added to [[2026-12-11-neoverse-v2-v26-resync]], [[neoverse-v2]]
 and [[metric-definitions]] (AMAT leaves out the FU latency).
 Added a comparison on the host i9-14900 (x86 port of the kernel, perf
 cycles): integer load-to-use 5 on a P-core, 3 on an E-core.
+
+## [2026-12-11] publish | Cluster sweeps guide
+User's request: a published guide to how the cluster scripts work and how
+to use them. New output `cluster-sweeps-guide`
+(`_publish/cluster-sweeps-guide.html`), built from [[slurm-cluster]],
+[[sweeps]] and [[checkpoints]]; registered in [[publish]].
 
 ## [2026-12-11] change | L1D load-to-use recalibrated to 4 cycles
 User's request, after measuring 4 cycles on a real Neoverse V2: `MemRead`
@@ -1604,3 +1656,185 @@ study launch scripts pass them; `--perfect-l1i-cycles` now defaults to
 1. A SPEC window with no flags gives stats identical to one with the
 two flags. From now on, "base" means what `fe8-l1i1` meant, with the
 4-cycle load-to-use. Updated [[neoverse-v2]].
+
+## [2026-12-11] ingest | First cluster test; stats compressed by default
+Ran the cluster scripts for the first time: gin-2121@0 and
+721.gcc_r@0.3 with a 2M window (sweep `20261211-152131`). Every step
+worked: jobs, analyses, copy out, node-local cleanup, summary job,
+measurements file, resume. User's request: `submit_sweep.sh` now
+compresses stats by default (`COMPRESS_STATS=1`, unlike `sweep.sh`;
+`0` keeps `stats.txt`). The test's `mem_peaks.tsv` rows come from 2M
+windows and are to be deleted before the first full sweep.
+[[slurm-cluster]], [[run-output-compression]] and [[index]] updated;
+`cluster-sweeps-guide` rebuilt and republished ([[publish]]).
+
+## [2026-12-11] ingest | Memory pilot on the cluster; 1.5x memory margin
+User's choice: measure every checkpoint's peak with a 20M window before
+the full sweep, then size requests at peak x1.5 + 1 GB (was x1.15),
+to revisit after the first full sweep. Pilot `20261211-pilot-mem20m`
+submitted (322 runs at 32 GB). The local peaks' history shows no task
+more than about 30% over its first measurement. Found: Slurm here does
+not enforce `--mem` (no `OverMemoryKill`, no cgroup); a job self-limit
+was proposed and declined for now. `MEM_MARGIN` default 1.5 in
+`lib.sh` and `cluster.conf.example`; [[slurm-cluster]] updated;
+`cluster-sweeps-guide` rebuilt ([[publish]]).
+
+## [2026-12-11] ingest | Node-local folder moved to rahbera2
+The memory pilot lost 196 of 322 jobs on `safari-nexus1`, where
+`/mnt/local/rahbera` belongs to another uid (513015, mode 700): every job
+failed at once with "mkdir: Permission denied". User's fix: the clone's
+`LOCAL_ROOT` is now `/mnt/local/rahbera2/giulio` on every node; the
+failed runs are resubmitted into the same pilot folder. Also recorded:
+every node type in `cpu_part` has the OS and libraries the build needs.
+[[slurm-cluster]] updated; `cluster-sweeps-guide` rebuilt ([[publish]]).
+
+## [2026-12-12] change | Cluster sweeps: one 12 h time limit, longer windows
+User's choice: `submit_sweep.sh` gives every run the same `TIME_LIMIT`
+(12 h default) instead of a per-run estimate and the long-partition
+switch, and its windows default to 50M warm-up, 1B agentic and 400M
+SPEC detailed instructions. 4 h was first chosen; a projection from the
+pilot's per-block speeds puts 14 agentic runs past it (max about
+380 min), so the default is 12 h. [[slurm-cluster]] and [[index]]
+updated; `cluster-sweeps-guide` rebuilt ([[publish]]).
+
+## [2026-12-12] ingest | First full cluster sweep launched
+Sweep `20261212-182142` on the cluster, at `316ee8fa4f`: all 322
+checkpoints (132 agentic, 190 SPEC), default model, 50M warm-up + 1B /
+400M detailed, 12 h limit on `cpu_part`, memory from the pilot (6–36
+GB). The cluster clone's `cluster.conf` lost the old time settings and
+gained `TIME_LIMIT`. At submission 300 jobs were running. [[slurm-cluster]]
+updated.
+
+## [2026-12-12] change | First cluster sweep cancelled; jobs named agentic:
+User's request: sweep `20261212-182142` cancelled minutes after launch
+because of its job names (`giulio:<name>@<cpt>`), and its folder and
+submit log deleted (`mem_peaks.tsv` untouched; the summary job never
+ran). 22 jobs held after a failed launch survived the first `scancel`.
+Job names now come from `JOB_PREFIX` (default `agentic`):
+`agentic:<name>@<cpt>`, `agentic:summary`. [[slurm-cluster]] updated;
+`cluster-sweeps-guide` rebuilt locally ([[publish]]).
+
+## [2026-12-12] ingest | First full cluster sweep relaunched
+Sweep `20261212-183122` at `0581664ab0`: all 322 checkpoints, default
+model, 50M warm-up + 1B / 400M detailed, 12 h limit on `cpu_part`,
+memory from the pilot, jobs named `agentic:<name>@<cpt>`. A minute after
+submission all 322 were running; summary job 15831480 waits on them.
+[[slurm-cluster]] updated.
+
+## [2026-12-12] change | SPEC cluster jobs get their own gem5 resource folder
+Sweep `20261212-183122` was cancelled: its SPEC jobs waited on gem5's
+resource lock in the shared `restore_resources` (a stale lock left by
+the first cancelled sweep, then one job at a time, about 10 a minute
+against a 900 s timeout). A clean relaunch (`20261212-184555`) hit the
+same queue and was cancelled too; both folders deleted. `run_one.sbatch`
+now gives each SPEC job its own `GEM5_RESOURCE_DIR` of links to the
+kernel and bootloader. [[slurm-cluster]] updated.
+
+## [2026-12-13] experiment | First cluster sweep done; compared with fe8-l1i1
+Sweep `20261212-185624` finished: 321 of 322 runs done; jekyll-8167@3
+reached the 12 h limit at 3,368 of 5,000 blocks (IPC 0.008 for hours).
+User's request: compare with the previous baseline on the checkpoints
+the local store has. 53 pairs against the local fe8-l1i1 sweeps: IPC
++26% in both suites, memory-order violations −45%, several changes
+combined. New [[2026-12-13-cluster-baseline-vs-fe8-l1i1]]; [[index]]
+updated.
+
+## [2026-12-13] ingest | Old SPEC baseline windows cut by the memory cap
+In `20261127-1529-spec4-fe8-l1i1-trace`, 21 of 26 SPEC runs were killed
+over their 4–6 GB memory cap; nine during the window (24.6M–293M of
+400M), twelve after it. Recorded in
+[[2026-12-13-cluster-baseline-vs-fe8-l1i1]].
+
+## [2026-12-14] experiment | Five cluster limit-study sweeps recorded
+Launched 2026-12-13 19:54 from another session that left no commit or
+wiki record; reconstructed from the sweeps' `sweep.conf` and `sweep.env`.
+Commit `033bf7c772`, all 322 checkpoints, against `20261212-185624`:
+`infbtb-inftlb`, `pl1i`, `pl1i-ptlb`, `pl2`, `pl1d`. At 2026-12-14
+10:10, three were done (one time-limit failure each in `infbtb-inftlb`
+and `pl1i-ptlb`) and `pl1i` and `pl1d` were running. New
+[[2026-12-13-cluster-limit-studies]]; [[slurm-cluster]] and [[index]]
+updated.
+
+## [2026-12-14] change | Cluster scratch copy for uncommitted work
+User's choice: the local clone is the source of truth. On the cluster,
+the git clone takes committed work only (`git pull`) and runs the sweeps
+the wiki cites; a non-git scratch copy, `gem5-scratch`, gets the local
+tree by rsync, with no commit, for small experiments and analysis
+scripts. [[slurm-cluster]] gets **Keeping the cluster clone in step**
+(the rsync command, one-time setup, no copying while a scratch sweep is
+queued, scratch results rerun from the clone before they are kept).
+
+## [2026-12-14] experiment | Cluster limit-study sweeps all done
+`pl1i` and `pl1d` ended at 14:36 and 14:15, their summaries at 15:55
+and 15:32: all five sweeps have `summary/` and comparisons against
+`20261212-185624`; three time-limit failures in all.
+[[2026-12-13-cluster-limit-studies]] updated.
+Later the same day, at the user's request: the page has 45 metrics: the
+cache hierarchy (AMAT and its parts, served-from shares, L2 hit rates,
+blocked cycles) and the L1 miss latencies. The values moved to
+`switch.data/`, one script per sweep and set, loaded on demand (the page
+is 120 KB). Frames have a metric-group selector. First cache reading: the
+switch block's instruction AMAT is about 2.2× its neighbours'.
+[[switch-study]] and [[2026-12-14-switch-headroom]] updated.
+
+
+## [2026-12-14] experiment | Limit studies compared from the scratch copy
+User's request: run the updated `sweep_compare.py` from the cluster
+scratch copy, as its own job. The scratch copy `gem5-scratch` was created
+and synced from the local tree; job 16101380 compared the baseline with
+the five limit-study sweeps. IPC geomean: agentic ×1.08 (inf. BTB+TLB) to
+×1.59 (perfect L2), SPEC ×1.01 to ×1.45 (perfect L1D).
+[[2026-12-13-cluster-limit-studies]] and [[slurm-cluster]] updated
+(analysis jobs from the scratch copy, the `--wrap` pitfall).
+The user's copy of `switch.html` showed no data: the page had reached the
+browser without its `switch.data/` folder. Added `--inline` (one
+self-contained file) and `--sets`. The 12-sweep single file with the
+infra-excluded set is in that series' baseline sweep, under
+`switch-single/` (30 MB). [[switch-study]] updated.
+At the user's request, against the clutter of 45 metrics: a metric
+picker, one checkbox per metric with a default selection of 16. It
+replaces the Frames chart-group selector. [[switch-study]] updated.
+
+
+## [2026-12-14] experiment | Limit studies compared on equal windows only
+User's request: sync the cluster scratch copy and compare again, without
+the checkpoints whose windows differ between the sweeps. After the sync
+(only the switch-study files changed) the comparison code and the six
+sweeps were the same as for job 16101652, which had already run
+`sweep_compare.py --drop-unequal` at 16:30. It was not run again. That
+job leaves out immutable-js-2006@1 and jekyll-8167@3. Agentic IPC
+geomean, 130 checkpoints: base 1.404 (1.331 with them), ×1.08 (inf.
+BTB+TLB), ×1.11 (perfect L1I), ×1.15 (perfect L1I+TLB), ×1.53 (perfect
+L2), ×1.50 (perfect L1D). SPEC unchanged.
+[[2026-12-13-cluster-limit-studies]] updated.
+
+## [2026-12-14] experiment | BTB trace sweep on the cluster baseline
+User's request: a baseline run on the cluster with the PC trace
+(compressed) and the BTB miss trace, to see the BTB on the new
+checkpoints and the new baseline. First a test from the scratch copy
+(gin-2121@0, 20M, with and without tracing): same block ticks, no
+visible slowdown, and the miss-origin join matched every record once
+given the cluster kernel (`--vmlinux`). Then sweep
+`20261214-1807-btbtrace` from the clone at `033bf7c772`: all 132 agentic
+checkpoints, the baseline's window and model, compared with
+`20261212-185624`. New page [[2026-12-14-cluster-btb-trace]];
+[[index]] updated.
+
+## [2026-12-15] experiment | BTB trace sweep done
+`20261214-1807-btbtrace` finished at 08:15: 130 of 132 runs complete,
+jekyll-8167@3 and nushell-13831@3 at the 12 h limit. IPC equal to the
+baseline on every complete run. The miss-origin join is submitted as one
+job per run. [[2026-12-14-cluster-btb-trace]] updated.
+Later: the miss-origin join finished on the 130 complete runs, with every
+record matched; the two timed-out runs have truncated miss traces. The
+user copies the sweep to `/home/snapshots/cluster-runs/` for local
+analysis.
+
+## [2026-12-15] restructure | Cluster commits squashed; scratch copy for experiments
+User's decision: the cluster commits (scripts, launches, sweep records;
+`4b64025a1d` to `21597ae390`) are squashed into one and `gfdev` is
+force-pushed. The old commits stay under the tag
+`archive/gfdev-pre-squash-20261215`, since the cluster sweeps record
+`316ee8fa4f` and `033bf7c772`. From now on quick experiments run from the
+cluster scratch copy, and only commits with actual work are pushed.
+[[slurm-cluster]] updated.

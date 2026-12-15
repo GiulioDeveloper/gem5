@@ -1,7 +1,7 @@
 ---
 type: meta
 status: current
-updated: 2026-12-08
+updated: 2026-12-11
 ---
 
 # Published outputs
@@ -23,6 +23,7 @@ date.
 | top-down-guide | anyone reading or changing the top-down numbers (names, exact formulas, reasons, pitfalls, known problems) | [[top-down-accounting]], [[2026-11-03-top-down-validation]], [[2026-11-13-top-down-microbenchmarks]] | https://claude.ai/artifact/9AecQ66jR1esx2Q7bPepoL | 2026-11-13 | the commit after 387f75040f that adds the front-end fix |
 | metric-definitions | anyone reading the sweep comparison or window view (what each metric is, which gem5 stats and formula, what it leaves out, pitfalls) | [[metric-definitions]] | https://claude.ai/artifact/M3M8ih92cteVcaXhkhNSYV | 2026-11-16 | 9ff7bdd38c plus the uncommitted cache-hierarchy changes of 2026-11-16 |
 | btb-miss-trace-guide | collaborators and users of the BTB miss trace (method, probe points, join, checks, first results, other BTBs and upstream) | [[btb-miss-trace]], [[btb]], [[2026-12-03-switch-state-retention]] | https://claude.ai/artifact/8rB7PgPqrjFtK6MmFBpPTt | 2026-12-08 | committed together with this row |
+| cluster-sweeps-guide | users of the Slurm cluster scripts (setup, submitting and resuming sweeps, what a job does, output layout, memory and time sizing, failures) | [[slurm-cluster]], [[sweeps]], [[checkpoints]] | https://claude.ai/artifact/L9Dc2736Ezix9XK8smLakp | 2026-12-11 | the commit after 9a2e382952 that adds the cluster sweep scripts |
 
 Slide decks are not in this table: the user edits them in place, so they
 are not rebuilt. They are registered in `presentations/`, one page each:
